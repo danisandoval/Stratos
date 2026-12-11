@@ -1,0 +1,10 @@
+# D0007 step 6 (the 2-player race at 60), in port fields: Start through the title to the main menu (from 4721), Down
+# x2 to 2 Player Battle and A; both players tap A through car, gearbox, course and the handicap choices (the race
+# scene starts at field 5426 at 30); then both hold the accelerator (B) from field 6000, after GO at both rates.
+4500-4680/60x4 P1_Start
+4760-4780/20x4 P1_Down
+4820-4823 P1_A
+5000-5300/60x4 P1_A
+5030-5150/60x4 P2_A
+6000-20000 P1_B
+6000-20000 P2_B

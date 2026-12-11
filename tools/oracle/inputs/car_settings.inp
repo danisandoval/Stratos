@@ -1,0 +1,19 @@
+# Car Settings (main menu entry 3, as menu_3.inp; rows from handler 0x06026b54 at 5062), then: A on row 0 (the car
+# page), Right twice, A (the settings pages), then Down, Right, Down, Left, A and B presses through them, and B to
+# leave.
+4500-4800/60x4 P1_Start
+4900-4940/20x4 P1_Down
+4980-4983 P1_A
+5200-5203 P1_A
+5260-5263 P1_Right
+5320-5323 P1_Right
+5380-5383 P1_A
+5500-5503 P1_Down
+5560-5563 P1_Right
+5620-5623 P1_Down
+5680-5683 P1_Left
+5740-5743 P1_A
+5800-5803 P1_B
+5860-5863 P1_B
+5920-5923 P1_B
+5980-5983 P1_B

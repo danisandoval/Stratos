@@ -1,0 +1,8 @@
+# Options (menu entry 5, as menu_5.inp), then a value right on row 0, up to row 8 (exit, wrapping) and A: the
+# options are saved and the menus return.
+4500-4800/60x4 P1_Start
+4900-4903 P1_Up
+4940-4943 P1_A
+5100-5103 P1_Right
+5130-5133 P1_Up
+5180-5183 P1_A

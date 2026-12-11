@@ -1,0 +1,4 @@
+# Main menu entry 5: Start through the title (as to_menu.inp), then Up x1 (wraps to 5) and A on the menu.
+4500-4800/60x4 P1_Start
+4900-4903 P1_Up
+4940-4943 P1_A

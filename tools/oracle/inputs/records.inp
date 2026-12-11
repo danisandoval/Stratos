@@ -1,0 +1,27 @@
+# Records screen (main menu entry 4, as menu_4.inp), then its choices. The Records pad word is the SMPC layout:
+# Down / Up flip a sign or move a choice, Right goes into a choice, Left back out, A or C on a highlighted row
+# watches that course's ghost, B leaves. Presses are 40 or more frames apart (a sign flip slides ~30 frames).
+4500-4800/60x4 P1_Start
+4900-4960/20x4 P1_Down
+5000-5003 P1_A
+# Page sign: best times page and back.
+5300-5303 P1_Down
+5380-5383 P1_Down
+# Page 4: into the laps choice, flip the laps, into the course choice, two course changes, back out twice.
+5460-5463 P1_Right
+5500-5503 P1_Down
+5580-5583 P1_Right
+5620-5623 P1_Down
+5680-5683 P1_Down
+5740-5743 P1_Left
+5800-5803 P1_Left
+# Page 5: flip, into the course, car, gearbox and line choices.
+5860-5863 P1_Down
+5940-5943 P1_Right
+5980-5983 P1_Right
+6040-6043 P1_Right
+6100-6103 P1_Right
+# A: nothing, as the pinned save RAM holds no ghost (0x002C0000 + 0x3D00 per course is zero), so no row is marked.
+6160-6163 P1_A
+# Leave with B.
+6300-6303 P1_B

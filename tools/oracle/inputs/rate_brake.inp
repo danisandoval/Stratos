@@ -1,0 +1,6 @@
+# D0007's check 5, braking: rate_practice.inp to near the top speed (field 6030), then the brake (A).
+4500-4980/60x4 P1_Start
+5032-5035 P1_Right
+5060-5150/60x4 P1_Start
+5753-6030 P1_B
+6031-6400 P1_A

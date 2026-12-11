@@ -1,0 +1,16 @@
+# Options (menu entry 5, as menu_5.inp), then: a value right on row 0, down and right on row 1, down to row 6 and
+# A (sound test), B back; down to row 7 and A (key config), B back; down to row 8 (exit) and A.
+4500-4800/60x4 P1_Start
+4900-4903 P1_Up
+4940-4943 P1_A
+5100-5103 P1_Right
+5130-5133 P1_Down
+5160-5163 P1_Right
+5190-5310/30x4 P1_Down
+5360-5363 P1_A
+5600-5603 P1_B
+5800-5803 P1_Down
+5850-5853 P1_A
+6100-6103 P1_B
+6300-6303 P1_Down
+6350-6353 P1_A

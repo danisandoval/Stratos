@@ -1,0 +1,6 @@
+# Title -> Arcade -> Desert (first car), as to_race.inp, then no more Start taps (no pause) and the accelerator
+# (B) held from the race scene on, so the car's physics has motion. The race scene 0x06011170 starts at 5611; the
+# player car's first race frame (0x06006228) runs about 115 frames later. B is held from before that frame, so its
+# frames line up with the port's whatever the load times.
+4500-5583/60x4 P1_Start
+5612-9000 P1_B

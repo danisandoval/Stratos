@@ -1,0 +1,7 @@
+# Time Attack into the race: menu entry 1 (as menu_1.inp), then A taps through car select, gearbox and course,
+# and hold B (accelerator) once racing.
+4500-4800/60x4 P1_Start
+4900-4903 P1_Down
+4940-4943 P1_A
+5200-6800/60x4 P1_A
+7000-11999 P1_B

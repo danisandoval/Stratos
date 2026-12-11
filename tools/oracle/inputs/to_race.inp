@@ -1,0 +1,4 @@
+# Power-on into an Arcade race (Desert), then accelerate: tap Start through title, menu and car
+# select, then hold B (accelerator). Reaches the race scene 0x06011170 at frame 5611.
+4500-7199/60x4 P1_Start
+7200-11999 P1_B

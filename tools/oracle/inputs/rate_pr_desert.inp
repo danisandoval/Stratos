@@ -1,0 +1,6 @@
+# D0007 check 6: Practice (one CPU car; 3 laps on Desert, 2 on the others), then nothing: `stratos run --autodrive
+# OUT.inp` drives (port fields; the menu appears at 4723). Lap times: tools/port/rate_laps.py.
+4500-4740/60x4 P1_Start
+4810-4813 P1_Right
+4814-4934/60x4 P1_Start
+5053-5056 P1_Start

@@ -1,0 +1,6 @@
+# Title -> Arcade -> game select: Right picks Practice (0x0601fdd0), then Start taps through the car, gearbox and
+# course choices into the race, as race_drive.inp; the accelerator (B) is held from the race on.
+4500-4980/60x4 P1_Start
+5032-5035 P1_Right
+5060-5600/60x4 P1_Start
+5753-12000 P1_B

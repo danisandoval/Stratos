@@ -1,0 +1,9 @@
+# 2 Player Battle into the race: menu entry 2 (as menu_2.inp), then both players tap A through car select,
+# gearbox and course, and hold B (accelerator) once racing.
+4500-4800/60x4 P1_Start
+4900-4920/20x4 P1_Down
+4960-4963 P1_A
+5200-6800/60x4 P1_A
+5230-6830/60x4 P2_A
+7000-11999 P1_B
+7000-11999 P2_B

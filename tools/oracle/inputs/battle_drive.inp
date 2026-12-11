@@ -1,0 +1,8 @@
+# 2 Player Battle up to the race (battle.inp without the race part): menu entry 2, both players tap A through car
+# select, gearbox and course. Play it with `stratos run --autodrive OUT.inp`: the driver takes player 1 through the
+# race (player 2 is left on the grid) and the recording replays in the oracle with -AlignPort.
+4500-4800/60x4 P1_Start
+4900-4920/20x4 P1_Down
+4960-4963 P1_A
+5200-5800/60x4 P1_A
+5230-5830/60x4 P2_A

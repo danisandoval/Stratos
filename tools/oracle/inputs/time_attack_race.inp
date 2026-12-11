@@ -1,0 +1,8 @@
+# Time Attack race for car-frame comparison: as time_attack.inp, but the A taps stop at the course confirm (5380),
+# so nothing is pressed between the race scene and the accelerator: the oracle's race load runs longer than the
+# port's, and a press there would land at a different point of the countdown on each side.
+4500-4800/60x4 P1_Start
+4900-4903 P1_Down
+4940-4943 P1_A
+5200-5400/60x4 P1_A
+7000-11999 P1_B

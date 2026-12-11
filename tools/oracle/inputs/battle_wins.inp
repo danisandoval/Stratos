@@ -1,0 +1,10 @@
+# 2 Player Battle with the win count (0x060AA80E = 1): as battle_drive.inp, but at the handicap (0x060294a8) player 1
+# moves down to its third choice, which leads to the wins needed (0x06029734); A there keeps the value shown. Play it
+# with `stratos run --autodrive OUT.inp`.
+4500-4800/60x4 P1_Start
+4900-4920/20x4 P1_Down
+4960-4963 P1_A
+5200-5800/60x4 P1_A
+5230-5830/60x4 P2_A
+5350-5353 P1_Down
+5362-5365 P1_Down

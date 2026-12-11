@@ -1,0 +1,9 @@
+# Work-RAM ranges ramdiff.py leaves out of a port/oracle compare: memory the port does not model byte for byte.
+# start	end (exclusive)	reason
+06000000	06004000	BIOS work, IP.BIN, vector tables and both SH-2 stacks (master stack top 0x06002000)
+06042a00	06046a00	backup-library code the BIOS copies in (native BUP table here instead, lib_bup.cpp)
+06046a00	06048000	backup-library work area
+0603da98	0603db30	peripheral-library state: SMPC timing not modelled (lib_per.cpp)
+060aff00	060b0000	peripheral record buffers (the oracle sometimes holds unfinished INTBACK records)
+002a4100	002a8000	GFS work area and directory records (lib_gfs.cpp)
+060aa87c	060aa87e	VDP1 COPR copy saved at the forced draw end (hw.h): the port's VDP1 always finishes in time; the game never reads it

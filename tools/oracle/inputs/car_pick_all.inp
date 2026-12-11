@@ -1,0 +1,9 @@
+# Car select, every car without the extra one (worker AY), in port fields: as car_pick.inp to the car select, then
+# Left (car 0: 0x06020804), Right, Right, Right (cars 1, 2, 3: 0x060208e8, 0x060209d0, 0x06020ab8) and Start.
+4500-4860/60x4 P1_Start
+4970-4973 P1_Left
+5000-5003 P1_Right
+5030-5033 P1_Right
+5060-5063 P1_Right
+5100-5400/60x4 P1_Start
+5530-7000 P1_B

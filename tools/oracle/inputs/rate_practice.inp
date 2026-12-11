@@ -1,0 +1,6 @@
+# D0007's checks: practice.inp with no Start taps once the race is on (at --tick 60 --full-step the race runs at
+# twice the speed, and a late tap would pause it); the accelerator (B) is held from the race on.
+4500-4980/60x4 P1_Start
+5032-5035 P1_Right
+5060-5150/60x4 P1_Start
+5753-20000 P1_B

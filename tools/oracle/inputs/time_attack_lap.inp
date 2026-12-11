@@ -1,0 +1,7 @@
+# Time Attack to the end of the race with the automatic driver: as time_attack_race.inp up to the course confirm,
+# then nothing, so `stratos run --autodrive` drives from the race start (its recording, in port fields, is then
+# replayed in the oracle with run_trace.ps1 -AlignPort).
+4500-4800/60x4 P1_Start
+4900-4903 P1_Down
+4940-4943 P1_A
+5200-5400/60x4 P1_A

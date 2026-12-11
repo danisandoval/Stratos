@@ -1,0 +1,4 @@
+# Main menu entry 2: Start through the title (as to_menu.inp), then Down x2 and A on the menu (selection from 4817).
+4500-4800/60x4 P1_Start
+4900-4920/20x4 P1_Down
+4960-4963 P1_A

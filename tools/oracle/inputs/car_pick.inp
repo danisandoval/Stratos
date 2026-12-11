@@ -1,0 +1,10 @@
+# Car select, the pick routines 0x06020720..0x06020ba0 (worker AY), in port fields: Start taps through the title
+# and the game select (Championship) to the car select (choice handler 0x06020336 from 4963; the saved car is 1),
+# then Right, Right (cars 2 and 3: 0x060209d0, 0x06020ab8), Left (car 2 again), Start to confirm, Start taps into the race and the
+# accelerator (B) held. For the oracle: run_trace.ps1 -AlignPort <the port run> plays it by game events.
+4500-4860/60x4 P1_Start
+4970-4973 P1_Right
+5000-5003 P1_Right
+5030-5033 P1_Left
+5070-5370/60x4 P1_Start
+5500-7000 P1_B

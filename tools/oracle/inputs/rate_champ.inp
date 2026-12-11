@@ -1,0 +1,5 @@
+# D0007 check 6: Title -> Arcade -> Championship Desert (first car), as race_drive.inp up to the race scene, then
+# nothing: `stratos run --autodrive OUT.inp` drives the race and taps Start through the results into Forest and
+# Mountain (with tools/port/rate_laps.ps1's --hold: 3 laps each, the time left held). Lap times by
+# tools/port/rate_laps.py from the run's watch.tsv (its --watch list is in that script).
+4500-5583/60x4 P1_Start

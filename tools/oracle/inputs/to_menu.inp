@@ -1,0 +1,2 @@
+# Power-on to the main menu: the title screen shows from frame 4380; Start is read on a press edge.
+4500-4800/60x4 P1_Start
