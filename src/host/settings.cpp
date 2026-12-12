@@ -190,10 +190,9 @@ const std::vector<KeyEntry>& key_entries() {
         {"game", "settings_shown", [](const Settings& s) { return std::string(s.settings_shown ? "true" : "false"); },
          "; false: the settings menu opens by itself at the next start, once (closing it writes true)."},
         {"game", "tick", [](const Settings& s) { return std::to_string(s.tick); },
-         "; The game's logic rate: 30 (the game steps every second field, as on the Saturn) or 60 (a real game\n"
-         "; step every field: the player's car moves at 60 a second, no in-between pictures). Taken when a race\n"
-         "; starts. No effect with resolution = original (always 30 there). Work in progress: the other cars still\n"
-         "; step at 30 a second, the camera, dust and scenery are not converted yet, and 2-player races run at 30."},
+         "; The game's logic rate: 60 (a real game step every field, no in-between pictures) or 30 (the game\n"
+         "; steps every second field, as on the Saturn). Taken when a race starts. No effect with\n"
+         "; resolution = original (always 30 there)."},
         {"window", "scale", [](const Settings& s) { return std::to_string(s.scale); },
          "; The window is scale x 240 pixels high (1 to 8); scale x 320 wide, or wider to fit a wider aspect\n"
          "; when the resolution is not original."},

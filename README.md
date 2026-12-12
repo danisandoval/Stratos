@@ -1,7 +1,7 @@
 # Stratos
 
 Stratos is a native Windows version of **Sega Rally Championship** for the Sega Saturn, rebuilt for modern PCs: the
-original game, field for field, with a high-resolution widescreen picture, a CRT mode and optional 60 Hz game logic.
+original game, field for field, with a high-resolution widescreen picture, a CRT mode and 60 Hz game logic.
 
 ### [Get the latest release here](https://github.com/danisandoval/Stratos/releases/latest)
 
@@ -92,9 +92,9 @@ sharper motion.
 
 #### 60 Hz Game Logic
 
-The Saturn game steps its world 30 times a second. With `GAME LOGIC = 60` the game's own step runs every field, with
-its constants converted: real 60 Hz motion, not interpolation. Races, the attract mode and every screen run at it; lap
-times stay close to the original's. The default is the original 30.
+The Saturn game steps its world 30 times a second. With `GAME LOGIC = 60` (the default) the game's own step runs every
+field, with its constants converted: real 60 Hz motion, not interpolation. Races, the attract mode and every screen run
+at it; lap times stay close to the original's. `GAME LOGIC = 30` is the original rate.
 
 #### Sound
 

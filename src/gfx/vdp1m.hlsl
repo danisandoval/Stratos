@@ -342,9 +342,15 @@ float2 patch_uv(Poly p, float3 q) {
 // its shadow and the dust keep their rules.
 // The window is a share of the depth (1/256: 0.02 units at 5, 0.06 at the menus' cars, 15 units away), as the depth's
 // own error grows with it.
+// Class 2 (corner[2].w = 2, its depth tagged 3: a wheel or a body's untextured black face, widescreen.cpp car_class)
+// against class 2 keeps the game's order within the 2-unit window, as before BG (D0005 "The rear wheel cut by its
+// arch", 2026-12-12): the low-poly arch's black inside passes through the wheel, and by depth it cut a wedge from the
+// rim that the game draws whole over it. Against the painted body (class 1) a wheel stays by depth, so the flank
+// hides the tyre's corners (BG's finish camera).
 static const float kCarWindow = 1.0 / 256.0;
 bool is_particle(Poly p) { return p.corner[1].w != 0.0; }
 bool is_solid(Poly p) { return p.corner[2].w != 0.0; }
+bool is_wheel(Poly p) { return p.corner[2].w > 1.5; }
 float quantise(float z) { return asfloat(asuint(z) & ~3u); }
 uint sphere_q(float2 uv) {
     float2 d = uv * 2.0 - 1.0;
@@ -354,9 +360,9 @@ uint sphere_q(float2 uv) {
 // One fragment's depth test and write, the same in both depth paths: `z` its depth (quantised), `bias` its Poly's,
 // `q` a particle's sphere factor (sphere_q), `stored` the pixel's (3e38 far, negative from the backing pass, the tags
 // in bits 0-1). False when hidden; else `stored` takes the fragment's depth and tags.
-bool depth_pass(float z, float bias, bool part, bool solid, uint q, bool backing, inout uint stored) {
+bool depth_pass(float z, float bias, bool part, bool solid, bool wheel, uint q, bool backing, inout uint stored) {
     float s = asfloat(stored);
-    uint tags = stored & 3u;
+    uint tags = stored & 3u;  // 0 none, 1 a particle, 2 a solid car part, 3 a wheel
     // The backing pass stores its depth negated: the exact pass draws over it as over nothing (far), the backing pass
     // tests against its magnitude.
     if (backing) s = abs(s);
@@ -364,12 +370,13 @@ bool depth_pass(float z, float bias, bool part, bool solid, uint q, bool backing
     if (s >= 1.0e38) tags = 0u;
     float zfar = z + bias * (float(q) * (1.0 / 65535.0));  // (a particle's far half)
     bool hidden;
-    if (part && tags == 2u) hidden = zfar > s;        // dust against a car part: plain, the ball's far half
+    if (part && tags >= 2u) hidden = zfar > s;        // dust against a car part: plain, the ball's far half
     else if (solid && tags == 1u) hidden = z > s;     // a car part against dust (stored at its far half): plain
-    else if (solid && tags == 2u) hidden = z > s + min(tolerance, s * kCarWindow);  // car part against car part (above)
+    else if (wheel && tags == 3u) hidden = z > s + tolerance;  // class 2 against class 2: the game's order (above)
+    else if (solid && tags >= 2u) hidden = z > s + min(tolerance, s * kCarWindow);  // car part against car part (above)
     else hidden = z - bias > s + tolerance;           // as before: the near side, the game's order within tolerance
     if (hidden) return false;
-    uint u = part ? ((asuint(quantise(zfar)) & ~3u) | 1u) : (asuint(z) & ~3u) | (solid ? 2u : 0u);
+    uint u = part ? ((asuint(quantise(zfar)) & ~3u) | 1u) : (asuint(z) & ~3u) | (wheel ? 3u : solid ? 2u : 0u);
     stored = backing ? (u | 0x80000000u) : u;
     return true;
 }
@@ -635,7 +642,7 @@ PS_RESULT ps_main(VsOut i) PS_SEMANTIC {
     bool part = is_particle(p);
     uint q = part ? sphere_q(uv) : 0u;
     uint stored = zbuf.Load(at);
-    if (!depth_pass(quantise(i.view.z), p.bias, part, is_solid(p), q, grow != 0u, stored)) discard;
+    if (!depth_pass(quantise(i.view.z), p.bias, part, is_solid(p), is_wheel(p), q, grow != 0u, stored)) discard;
     zbuf.Store(at, stored);
     return PS_OUT(word, col);
 #endif
@@ -677,7 +684,7 @@ void replay(uint4 f, uint fcol, inout uint shown, inout uint word, inout uint oc
     bool backing = (f.y & 0x80000000u) == 0u;
     // The fragment's quantised depth, and a particle's sphere factor in the word's high half (ps_main).
     Poly p = polys[pi];
-    if (!depth_pass(asfloat(f.z), p.bias, is_particle(p), is_solid(p), f.w >> 16, backing, shown)) return;
+    if (!depth_pass(asfloat(f.z), p.bias, is_particle(p), is_solid(p), is_wheel(p), f.w >> 16, backing, shown)) return;
     word = f.w & 0xffffu;
     ocol = fcol;
     drawn = true;

@@ -197,6 +197,7 @@ std::uint32_t current_model_index() { return g_model; }
 void sprite_model() { g_billboard = true; }
 void particle_model() { g_particle = true; }
 bool solid_car_model(std::uint32_t model) { return far::solid_car_model(model); }
+bool wheel_car_model(std::uint32_t model) { return far::wheel_car_model(model); }
 
 void clipped_begin(Ptr<uint> r, bool triangle) {
     if (!g_on) return;

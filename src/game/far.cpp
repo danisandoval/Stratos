@@ -53,6 +53,7 @@ std::vector<std::uint32_t> g_handled;
 // (D0005 step 2) The race cars' part models (car_desc).
 std::unordered_set<std::uint32_t> g_car_models;
 std::unordered_set<std::uint32_t> g_car_solid;  // of those, the solid parts (body, extra, wheels; not the shadow)
+std::unordered_set<std::uint32_t> g_car_wheel;  // of those, the wheels (wheel_car_model)
 
 // ---- Reads (work RAM high and low, big-endian; nothing else) ----------------------------------------------------
 
@@ -2025,6 +2026,7 @@ void car_desc(std::uint32_t desc, std::uint32_t object) {
         if (!model) return;
         g_car_models.insert(model);
         if (std::strcmp(role, "shadow") != 0) g_car_solid.insert(model);
+        if (std::strcmp(role, "wheel") == 0) g_car_wheel.insert(model);
         if (on && seen.insert(model).second) std::fprintf(stderr, "car: object %08x %s model %08x\n", object, role, model);
     };
     note("body", u32(desc + 12));
@@ -2459,6 +2461,7 @@ void car_wheel(const Ctx& c, Mat w, std::uint32_t object, std::uint32_t desc, in
     rot_x(w, car_angle(-s32(object + 56)));
     const std::uint32_t model = u32(u32(desc + 8) + std::uint32_t(i) * 4);
     g_car_solid.insert(model);
+    g_car_wheel.insert(model);
     car_model(c, w, model);
 }
 
@@ -2538,6 +2541,7 @@ void car_whole(const Ctx& c, const Mat& view, const Mat& t, std::uint32_t object
         }
         if (!far && i <= 1) rot_y(w, car_angle(s32(object + 48)));
         g_car_solid.insert(model);
+        g_car_wheel.insert(model);
         car_model(c, w, model);
     }
     if (near) {
@@ -2849,6 +2853,7 @@ void reset() {
 }
 
 bool solid_car_model(std::uint32_t model) { return g_car_solid.count(model) != 0; }
+bool wheel_car_model(std::uint32_t model) { return g_car_wheel.count(model) != 0; }
 
 void side(bool on) { g_side_run = on; }
 bool replacing() { return g_replacing; }

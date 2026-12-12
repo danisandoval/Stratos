@@ -141,6 +141,16 @@ void wide_hud_cells(const std::uint8_t* regs, const std::uint8_t* vram, std::uin
 
 namespace {
 
+// A race car's part class for vdp1m.hlsl depth_pass, in corner[2].w (D0005 "The rear wheel cut by its arch"): 0 not
+// a solid car part, 1 a body face (by depth against the others: BG's rule), 2 a wheel or a body's untextured black face
+// (a wheel arch's inside): those two keep the game's order against each other, so the rim stays whole over the arch
+// the low-poly wheel passes through, while the painted flank still hides the tyre's corners by depth.
+float car_class(std::uint32_t model, const gfx::Vdp1Poly3D& g) {
+    if (!wide::solid_car_model(model)) return 0.0f;
+    const bool arch = g.kind == 1 && (g.colr & 0x7fff) == 0;
+    return wide::wheel_car_model(model) || arch ? 2.0f : 1.0f;
+}
+
 // A captured polygon's drawing words and camera-space corners for the modern renderer (its view, anchor and order
 // are the caller's); false unless it is a distorted sprite or a polygon (the commands captured as 3D).
 bool fill_poly(const wide::Polygon& p, gfx::Vdp1Poly3D& g) {
@@ -589,7 +599,7 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
         gfx::Vdp1Poly3D g{};
         if (!fill_poly(p, g)) continue;
         g.corner[0][3] = float(p.half_y);  // (its view's rows: the walk clips to them)
-        if (!p.billboard && wide::solid_car_model(p.model_addr)) g.corner[2][3] = 1.0f;  // (hides dust by depth)
+        if (!p.billboard) g.corner[2][3] = car_class(p.model_addr, g);  // (hides dust by depth; car_class)
         if (p.queued) {
             g.anchor = std::uint32_t(p.unit) * 8;
         } else if (!anchor_of(std::uint32_t(p.cpu) << 8 | p.chain, modern_key(p), g.anchor)) {
@@ -682,7 +692,7 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
         for (int k = 0; k < 4; ++k)
             for (int c = 0; c < 3; ++c) g.corner[k][c] = h.corner[k][c];
         g.corner[0][3] = float(h.half_y);  // (its view's rows: the walk clips to them)
-        if (!h.billboard && wide::solid_car_model(h.model)) g.corner[2][3] = 1.0f;  // (hides dust by depth)
+        if (!h.billboard) g.corner[2][3] = car_class(h.model, g);  // (hides dust by depth; car_class)
         g.corner[3][3] = h.fade;  // (far.cpp's backdrop rule: the share of its pixels dithered out)
         if (h.billboard) {
             float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};

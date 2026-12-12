@@ -16,13 +16,13 @@ struct Settings {
     // The settings menu's own memory (D0006): false (default) opens the menu by itself at the next start played by hand,
     // once; closing it writes true. File only.
     bool settings_shown = false;
-    // The game's logic rate (D0007): 30 (default: the game steps every second field, as on the Saturn) or 60 (its
-    // own step every field, with converted constants; no in-between pictures). Taken when a race starts; forced to
-    // 30 with resolution = original. The race's player car runs at 60 so far (D0007 "Built").
-    int tick = 30;
+    // The game's logic rate (D0007): 60 (default since 1.0.1, owner 2026-12-12: its own step every field, with
+    // converted constants; no in-between pictures) or 30 (every second field, as on the Saturn). Taken when a race
+    // starts; forced to 30 with resolution = original.
+    int tick = 60;
     // [window]
-    int scale = 3;            // the window's client area is scale x 320 x 240 (1..8)
-    bool fullscreen = false;  // borderless, at the desktop's size
+    int scale = 3;           // the window's client area is scale x 320 x 240 (1..8)
+    bool fullscreen = true;  // borderless, at the desktop's size (default since 1.0.1, owner 2026-12-12)
     // [video]
     // The display aspect the picture is shown at, width / height: "4:3" (the Saturn's TV), any "W:H" ("16:9" by
     // default, owner 2026-12-04), or "fill" (the whole window). 0 means fill.

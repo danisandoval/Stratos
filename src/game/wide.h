@@ -267,6 +267,9 @@ void particle_model();
 // A race car's solid part (body, extra, wheels; not its shadow) by model address (far.cpp, from the cars' part
 // descriptors): the modern renderer hides dust behind it by depth (D0005 "dust in the car").
 bool solid_car_model(std::uint32_t model);
+// Of those, a wheel: against the car's other parts the modern renderer keeps the game's order (D0005 "The rear wheel
+// cut by its arch"), as the low-poly arch's inside passes through the wheel the game draws over it.
+bool wheel_car_model(std::uint32_t model);
 void clipped_begin(Ptr<uint> r, bool triangle);      // after 0x06018f34, before the clipper
 // After the clipper and the bucket (before +136 moves on); `offscreen`: the clipper found nothing on its screen.
 void clipped_end(Ptr<uint> r, bool queued, bool offscreen = false);

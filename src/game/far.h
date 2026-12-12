@@ -18,5 +18,6 @@ void side(bool on);                          // worker Z's side run is running t
 bool replacing();
 std::uint32_t anim_tag();
 bool solid_car_model(std::uint32_t model);  // wide.h solid_car_model
+bool wheel_car_model(std::uint32_t model);  // wide.h wheel_car_model
 
 }  // namespace stratos::game::wide::far

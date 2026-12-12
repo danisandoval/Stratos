@@ -24,7 +24,7 @@ Keys
 - Z X C: A B C.   A S D: X Y Z.   Q W: L R.
 - A gamepad works too.
 - F1 (or Back on a gamepad): the settings menu, at any time. HD or CRT version, resolution, widescreen, textures,
-  game logic at 30 or 60, window or full screen. The game pauses while it is open.
+  game logic at 60 (default) or 30, full screen (default) or a window. The game pauses while it is open.
 - Esc quits.
 
 Where things live (all in this folder)

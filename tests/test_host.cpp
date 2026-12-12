@@ -61,7 +61,8 @@ void test_settings(const fs::path& dir) {
     CHECK(load_settings(path, s, problems, error));  // missing: made with the defaults
     CHECK(fs::exists(path));
     CHECK_EQ(s.scale, 3);
-    CHECK(!s.fullscreen);
+    CHECK(s.fullscreen);    // (owner, 2026-12-12: 1.0.1)
+    CHECK_EQ(s.tick, 60);  // (owner, 2026-12-12: 1.0.1)
     CHECK(s.aspect > 1.7777 && s.aspect < 1.7778);  // 16:9 (owner, 2026-12-04)
     CHECK(problems.empty());
     std::string text;
