@@ -93,10 +93,13 @@ std::string renderer_text(int renderer) { return renderer == 0 ? "saturn" : "mod
 bool parse_draw_distance(const std::string& text, int& draw_distance) {
     if (text == "game") return draw_distance = 0, true;
     if (text == "full") return draw_distance = 1, true;
+    if (text == "extended") return draw_distance = 2, true;
     return false;
 }
 
-std::string draw_distance_text(int draw_distance) { return draw_distance == 0 ? "game" : "full"; }
+std::string draw_distance_text(int draw_distance) {
+    return draw_distance == 0 ? "game" : draw_distance == 2 ? "extended" : "full";
+}
 
 bool parse_depth(const std::string& text, int& depth) {
     if (text == "auto") return depth = 0, true;
@@ -193,6 +196,11 @@ const std::vector<KeyEntry>& key_entries() {
          "; The game's logic rate: 60 (a real game step every field, no in-between pictures) or 30 (the game\n"
          "; steps every second field, as on the Saturn). Taken when a race starts. No effect with\n"
          "; resolution = original (always 30 there)."},
+        {"game", "check_updates", [](const Settings& s) { return std::string(s.check_updates ? "true" : "false"); },
+         "; true: at a start, Stratos asks GitHub for its latest release and, when there is a newer one, offers once\n"
+         "; to download and install it (your settings and saves are kept). false: no check."},
+        {"game", "update_notified", [](const Settings& s) { return s.update_notified; },
+         "; The release the update check last offered (written by it; not asked about again)."},
         {"window", "scale", [](const Settings& s) { return std::to_string(s.scale); },
          "; The window is scale x 240 pixels high (1 to 8); scale x 320 wide, or wider to fit a wider aspect\n"
          "; when the resolution is not original."},
@@ -214,7 +222,8 @@ const std::vector<KeyEntry>& key_entries() {
          "; depth buffer and perspective-correct textures; HUD, menus and backgrounds as the Saturn draws them)\n"
          "; or saturn (the Saturn's dots drawn at the scale). No effect with resolution = original."},
         {"video", "draw_distance", [](const Settings& s) { return draw_distance_text(s.draw_distance); },
-         "; With the modern renderer: full (the whole course and its scenery drawn, nothing popping in) or game\n"
+         "; With the modern renderer: extended (the course a few blocks past what the game draws, the edge fading in:\n"
+         "; no pop-in near the car and no far road in the sky), full (the whole course and its scenery) or game\n"
          "; (what the game itself draws). No effect with the saturn renderer or resolution = original."},
         {"video", "depth", [](const Settings& s) { return depth_text(s.depth); },
          "; The modern renderer's depth test: auto (rov when the GPU has rasterizer-ordered views, else\n"
@@ -295,6 +304,8 @@ void copy_setting(const Settings& from, Settings& to, const std::string& key) {
     if (key == "disc") to.disc = from.disc;
     else if (key == "settings_shown") to.settings_shown = from.settings_shown;
     else if (key == "tick") to.tick = from.tick;
+    else if (key == "check_updates") to.check_updates = from.check_updates;
+    else if (key == "update_notified") to.update_notified = from.update_notified;
     else if (key == "scale") to.scale = from.scale;
     else if (key == "fullscreen") to.fullscreen = from.fullscreen;
     else if (key == "aspect") to.aspect = from.aspect;
@@ -321,6 +332,8 @@ bool parse_setting(const std::string& key, const std::string& text, Settings& s)
     if (key == "disc") t.disc = text, ok = true;
     else if (key == "settings_shown") ok = parse_bool(text, t.settings_shown);
     else if (key == "tick") ok = parse_tick(text, t.tick);
+    else if (key == "check_updates") ok = parse_bool(text, t.check_updates);
+    else if (key == "update_notified") t.update_notified = text, ok = true;
     else if (key == "scale") {
         char* end = nullptr;
         const long n = std::strtol(text.c_str(), &end, 10);
@@ -416,6 +429,8 @@ bool load_settings(const fs::path& path, Settings& out, std::vector<std::string>
     if (auto v = doc.value("debug", "frame_log")) out.frame_log = *v;
     if (auto v = doc.value("game", "settings_shown"); v && !parse_bool(*v, out.settings_shown)) bad("settings_shown", *v);
     if (auto v = doc.value("game", "tick"); v && !parse_tick(*v, out.tick)) bad("tick", *v);
+    if (auto v = doc.value("game", "check_updates"); v && !parse_bool(*v, out.check_updates)) bad("check_updates", *v);
+    if (auto v = doc.value("game", "update_notified")) out.update_notified = *v;
     if (auto v = doc.value("video", "crt_resolution")) {
         if (!parse_crt_resolution(*v, out.crt_resolution)) bad("crt_resolution", *v);
     } else if (out.display == 1 && (out.resolution == 1 || out.resolution == 2)) {

@@ -41,6 +41,7 @@ struct Poly {
     float bias;
     uint seen, anchor, order;
     int4 native_clip;
+    float disc;            // a round cut-out's radius in half the patch (vdp1_list.h), 0 none
 };
 StructuredBuffer<Poly> polys : register(t1);
 
@@ -301,8 +302,15 @@ float2 inv_bilinear(float2 q, float2 a, float2 b, float2 c, float2 d) {
     if (abs(k2) < 1e-6 * scale) {
         v = -k0 / k1;
     } else {
+        // The roots in the stable form (no difference of near-equal terms): q = -(k1 + sign(k1) w) / 2, roots q / k2
+        // and k0 / q. With the patch near a parallelogram (k2 small against k1) the textbook (-k1 +- w) / 2 k2 lost
+        // most of the float's precision in the root that matters, and v came in steps of several texels' share: the
+        // bilinear colour showed plateaus, on and off from picture to picture as k2 crossed the threshold above (the
+        // owner's "wobbling" trees, 2026-12-13).
         precise float w = sqrt(max(k1 * k1 - 4.0 * k0 * k2, 0.0));
-        precise float v1 = (-k1 - w) / (2.0 * k2), v2 = (-k1 + w) / (2.0 * k2);
+        precise float q = -0.5 * (k1 + (k1 >= 0.0 ? w : -w));
+        precise float v1 = q / k2;
+        precise float v2 = abs(q) > 1e-30 ? k0 / q : v1;
         // The root inside the patch, or nearest it for the grown edge (the other one lies far outside, or both are
         // equal).
         v = abs(v1 - 0.5) <= abs(v2 - 0.5) ? v1 : v2;
@@ -342,15 +350,22 @@ float2 patch_uv(Poly p, float3 q) {
 // its shadow and the dust keep their rules.
 // The window is a share of the depth (1/256: 0.02 units at 5, 0.06 at the menus' cars, 15 units away), as the depth's
 // own error grows with it.
-// Class 2 (corner[2].w = 2, its depth tagged 3: a wheel or a body's untextured black face, widescreen.cpp car_class)
-// against class 2 keeps the game's order within the 2-unit window, as before BG (D0005 "The rear wheel cut by its
-// arch", 2026-12-12): the low-poly arch's black inside passes through the wheel, and by depth it cut a wedge from the
-// rim that the game draws whole over it. Against the painted body (class 1) a wheel stays by depth, so the flank
-// hides the tyre's corners (BG's finish camera).
+// Class 2 (its depth tagged 3) against class 2 keeps the game's order within the 2-unit window, as before BG (D0005
+// "The rear wheel cut by its arch", 2026-12-12). Class 2 is decided per pixel (`arch_or_wheel`): a wheel's pixel
+// (corner[2].w = 2, widescreen.cpp car_class) or a car part's near-black pixel, an arch's inside, whether a face of its
+// own or painted black into the flank's texture (the Celica's and the Lancia's flanks hold their arches so). The
+// low-poly wheel passes through that black, which lies in front of part of the rim, so by depth it cut a wedge from
+// the rim the game draws whole over it. The painted rest of the body stays by depth against the wheel, so the flank
+// still hides the tyre's corners (BG's finish camera).
 static const float kCarWindow = 1.0 / 256.0;
 bool is_particle(Poly p) { return p.corner[1].w != 0.0; }
 bool is_solid(Poly p) { return p.corner[2].w != 0.0; }
 bool is_wheel(Poly p) { return p.corner[2].w > 1.5; }
+// `word`: the fragment's colour word (shaded); an RGB word (bit 15) with every channel at most 8 of 31.
+bool arch_or_wheel(Poly p, uint word) {
+    bool dark = bit(word, 15) && (word & 31u) <= 8u && ((word >> 5) & 31u) <= 8u && ((word >> 10) & 31u) <= 8u;
+    return is_wheel(p) || (is_solid(p) && dark);
+}
 float quantise(float z) { return asfloat(asuint(z) & ~3u); }
 uint sphere_q(float2 uv) {
     float2 d = uv * 2.0 - 1.0;
@@ -575,6 +590,9 @@ PS_RESULT ps_main(VsOut i) PS_SEMANTIC {
 #if !defined(VDP1M_BILINEAR)
     float2 uv = patch_uv(p, i.view);
 #endif
+    // A round cut-out (a car wheel's side square, owner 2026-12-13: "truly round"): an exact circle in texture space,
+    // in place of the tyre texture's texel edge; every texel inside it is opaque (game/far.cpp round_wheel).
+    if (p.disc > 0.0 && dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0) > p.disc * p.disc) discard;
     uint word = p.colr;
     if (p.kind == 0u) {
         uint tx = min(uint(uv.x * float(p.tex_w)), max(p.tex_w, 1u) - 1u);
@@ -642,7 +660,8 @@ PS_RESULT ps_main(VsOut i) PS_SEMANTIC {
     bool part = is_particle(p);
     uint q = part ? sphere_q(uv) : 0u;
     uint stored = zbuf.Load(at);
-    if (!depth_pass(quantise(i.view.z), p.bias, part, is_solid(p), is_wheel(p), q, grow != 0u, stored)) discard;
+    if (!depth_pass(quantise(i.view.z), p.bias, part, is_solid(p), arch_or_wheel(p, word), q, grow != 0u, stored))
+        discard;
     zbuf.Store(at, stored);
     return PS_OUT(word, col);
 #endif
@@ -684,7 +703,9 @@ void replay(uint4 f, uint fcol, inout uint shown, inout uint word, inout uint oc
     bool backing = (f.y & 0x80000000u) == 0u;
     // The fragment's quantised depth, and a particle's sphere factor in the word's high half (ps_main).
     Poly p = polys[pi];
-    if (!depth_pass(asfloat(f.z), p.bias, is_particle(p), is_solid(p), is_wheel(p), f.w >> 16, backing, shown)) return;
+    if (!depth_pass(asfloat(f.z), p.bias, is_particle(p), is_solid(p), arch_or_wheel(p, f.w & 0xffffu), f.w >> 16,
+                    backing, shown))
+        return;
     word = f.w & 0xffffu;
     ocol = fcol;
     drawn = true;
@@ -700,7 +721,14 @@ uint frag_col(uint id) {
 }
 
 PS_RESULT ps_resolve(float4 pos : SV_Position) PS_SEMANTIC {
-    uint head = zbuf.Load((uint(pos.y) * fb_width + uint(pos.x)) * 4u);
+    // Only pixels of the framebuffer have a list. The triangle is shaded in 2 x 2 quads, so with an odd framebuffer
+    // height (or width) the last quads carry helper lanes one row (or column) past it; they run loads too, and a head
+    // read there lies past the heads (the counters, then past the buffer's end: no bounds check on a root view). Such a
+    // read faulted on the GPU (the device hung) or made WARP drop the whole list (a black picture, no fragments counted),
+    // at 1080 lines (a 1235-line framebuffer; D0005 "the fallback's empty pictures"). Those lanes load nothing.
+    uint at = (uint(pos.y) * fb_width + uint(pos.x)) * 4u;
+    uint head = kEnd;
+    if (uint(pos.x) < fb_width && at < counters) head = zbuf.Load(at);
     if (head == kEnd) discard;
     // Gather: the list runs newest first, so the keys are kept in descending order (mostly an append at the end).
     uint keys[kSortLocal], ids[kSortLocal];

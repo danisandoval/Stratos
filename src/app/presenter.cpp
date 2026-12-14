@@ -420,7 +420,7 @@ void Presenter::field(sat::Machine& m) {
             if (b.valid && b.key == key && b.margin == margin && b.w == w && b.h == h && b.cells == cells) {
                 wide = b.wide;
             } else {
-                wide = build_wide(vdp1.vram, view, w, h, margin, hud_, wide_, nullptr, modern);
+                wide = build_wide(vdp1.vram, view, w, h, margin, hud_, wide_, nullptr, modern, &cells);
                 b.valid = true, b.wide = wide, b.key = key, b.margin = margin, b.w = w, b.h = h, b.cells = cells;
             }
         }
@@ -567,7 +567,8 @@ void Presenter::apply_live(const host::Settings& s) {
     wide_built_.valid = false;
     // The host draw's widened extents follow the aspect; its other switches wait for a restart.
     const bool modern = menu_start_.renderer == 1 && host::play_resolution(menu_start_) != gfx::kResolutionOriginal;
-    game::wide::set_host_draw(modern, menu_start_.draw_distance == 1, s.aspect > 0 ? s.aspect : 2.4);
+    game::wide::set_host_draw(modern, menu_start_.draw_distance != 0, s.aspect > 0 ? s.aspect : 2.4);
+    game::wide::set_reach(game::wide::reach_of(menu_start_.draw_distance));
     if (s.fullscreen != menu_now_.fullscreen) window_.set_fullscreen(s.fullscreen);
     if (!s.fullscreen && (s.scale != menu_now_.scale || s.fullscreen != menu_now_.fullscreen)) {
         int w = 0, h = 0;

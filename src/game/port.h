@@ -28,7 +28,11 @@ using sbyte = std::int8_t;
 using uchar = std::uint8_t;
 struct code {};  // functions: Ptr<code> holds a code address
 
-inline sat::Memory& mem() { return sat::machine().mem; }
+// (The machine is one object for the whole run: its memory is found once, not with a call at every access.)
+inline sat::Memory& mem() {
+    static sat::Memory& m = sat::machine().mem;
+    return m;
+}
 
 template <class T>
 struct Ptr;

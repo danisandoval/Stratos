@@ -142,6 +142,7 @@ struct HPoly {
     std::uint16_t attr = 0, colour = 0;
     std::uint16_t v[4] = {};
     std::int32_t normal[3] = {};  // (0x06018be0: the words shifted up 2 bits)
+    float disc = 0;  // (round_wheel) a side square's round cut-out, in half its size (HostPoly::disc); 0 none
 };
 
 struct HostModel {
@@ -219,6 +220,171 @@ const HostModel& model_of(std::uint32_t model, bool sprite) {
     return h;
 }
 
+// ---- Round wheels (owner, 2026-12-12; D0005 "Round wheels") --------------------------------------------------------
+// A race car's wheel model is a tread of six flat untextured quads around its axle (model X), a hexagonal prism, and
+// two textured squares on its sides holding the round tyre and rim. In the enhanced renderer (float geometry) the host
+// draws the tread with kRoundSides sides of the same width, colour and winding, in the place of the six, at the radius
+// the side squares' tyre texture covers (side_tyre_radius); the sides are unchanged. A model whose tread is not that
+// prism is drawn as it is. The game's model data and its own polygons are untouched (read-only; original mode and the
+// oracle never come here).
+constexpr int kRoundSides = 96;  // (owner, 2026-12-13: "truly round"; under half a pixel off a circle 1600 wide)
+std::unordered_map<std::uint32_t, HostModel> g_round;  // by the wheel model's address (not ok: drawn as it is)
+
+// Off for the checks that compare the host's polygons with the game's (STRATOS_OBJ_CHECK, STRATOS_CAR_CHECK), and with
+// STRATOS_WHEELS=game (developer: the game's own wheels, for comparisons).
+bool round_wheels_on() {
+    static const bool on = [] {
+        const char* w = std::getenv("STRATOS_WHEELS");
+        return !std::getenv("STRATOS_OBJ_CHECK") && !std::getenv("STRATOS_CAR_CHECK") && !(w && std::strcmp(w, "game") == 0);
+    }();
+    return on;
+}
+
+// A wheel's side square (all four corners at one side, |X| = w, centred on the axle): the radius in model units of
+// the largest circle about the axle its texture covers with opaque texels, read from VDP1 VRAM (code 0 is clear unless
+// the polygon's mode sets SPD; end codes are not met). Half a texel is kept back for the bilinear filter's fringe.
+// Infinity for any other polygon.
+double side_tyre_radius(const HostModel& h, const HPoly& p, double w) {
+    constexpr double kNone = 1e30;
+    double ylo = 1e9, yhi = -1e9, zlo = 1e9, zhi = -1e9;
+    for (int k = 0; k < 4; ++k) {
+        const double x = h.xyz[std::size_t(p.v[k]) * 3], y = h.xyz[std::size_t(p.v[k]) * 3 + 1],
+                     z = h.xyz[std::size_t(p.v[k]) * 3 + 2];
+        if (std::fabs(std::fabs(x) - w) > 1 || x * h.xyz[std::size_t(p.v[0]) * 3] <= 0) return kNone;
+        ylo = std::min(ylo, y), yhi = std::max(yhi, y), zlo = std::min(zlo, z), zhi = std::max(zhi, z);
+    }
+    if (std::fabs(ylo + yhi) > 2 || std::fabs(zlo + zhi) > 2 || yhi < 1 || zhi < 1) return kNone;
+    const std::uint32_t t = h.tex + std::uint32_t(std::int32_t(std::int16_t(p.colour)));
+    const unsigned pmod = u16(t), srca = unsigned(u16(t + 4)) * 8, size = u16(t + 6);
+    const unsigned tw = ((size >> 8) & 0x3f) * 8, th = size & 0xff, mode = (pmod >> 3) & 7;
+    if (tw == 0 || th == 0 || mode > 5) return kNone;
+    if (pmod & 0x40) return std::min(yhi, zhi);  // (SPD: every texel drawn)
+    const auto& vram = sat::machine().mem.vdp1_vram;
+    const auto byte = [&vram](std::size_t a) { return unsigned(vram[a % vram.size()]); };
+    // The texture's axes against the square's Y and Z depend on its corner order and flip: both are tried, the
+    // smaller radius kept.
+    double best = kNone;
+    for (int swap = 0; swap < 2; ++swap) {
+        const double su = 2 * (swap ? yhi : zhi) / tw, sv = 2 * (swap ? zhi : yhi) / th;
+        double r = std::min(tw * su, th * sv) / 2;  // (all opaque: the square's inscribed circle)
+        for (unsigned y = 0; y < th; ++y)
+            for (unsigned x = 0; x < tw; ++x) {
+                const std::size_t i = std::size_t(y) * tw + x;
+                const unsigned code = mode <= 1   ? (byte(srca + i / 2) >> ((x & 1) ? 0 : 4)) & 15
+                                      : mode <= 4 ? byte(srca + i)
+                                                  : byte(srca + 2 * i) << 8 | byte(srca + 2 * i + 1);
+                if (code != 0) continue;
+                const double cu = tw / 2.0, cv = th / 2.0;  // (the texel's nearest point to the centre)
+                const double du = std::max({0.0, x - cu, cu - (x + 1.0)}) * su,
+                             dv = std::max({0.0, y - cv, cv - (y + 1.0)}) * sv;
+                r = std::min(r, std::hypot(du, dv));
+            }
+        best = std::min(best, r - 0.5 * std::max(su, sv));
+    }
+    return best;
+}
+
+const HostModel& round_wheel(std::uint32_t model, const HostModel& h) {
+    auto it = g_round.find(model);
+    if (it != g_round.end()) return it->second.ok ? it->second : h;
+    HostModel& r = g_round[model];
+    const auto vx = [&h](int i, int c) { return double(h.xyz[std::size_t(i) * 3 + std::size_t(c)]); };
+    const auto angle = [&](int i) { return std::atan2(vx(i, 2), vx(i, 1)); };
+    std::vector<std::size_t> tread;
+    for (std::size_t i = 0; i < h.polys.size(); ++i) {  // (a quad across the axle: two corners each side of X = 0)
+        const HPoly& p = h.polys[i];
+        if (p.attr & 1) continue;
+        int pos = 0, neg = 0;
+        for (int k = 0; k < 4; ++k) {
+            if (vx(p.v[k], 0) > 0) ++pos;
+            if (vx(p.v[k], 0) < 0) ++neg;
+        }
+        if (pos == 2 && neg == 2) tread.push_back(i);
+    }
+    if (tread.size() != 6) return h;
+    // The prism: each tread quad two corners at +w and two at -w on X, all four at one radius, two angles 60 degrees
+    // apart; the same attributes and colour throughout.
+    double w = -1, radius = 0;
+    int n = 0;
+    for (std::size_t t : tread) {
+        const HPoly& p = h.polys[t];
+        if (p.attr != h.polys[tread[0]].attr || p.colour != h.polys[tread[0]].colour) return h;
+        for (int k = 0; k < 4; ++k) {
+            const double x = std::fabs(vx(p.v[k], 0)), rr = std::hypot(vx(p.v[k], 1), vx(p.v[k], 2));
+            if (w < 0) w = x;
+            if (std::fabs(x - w) > 1 || rr < 1) return h;
+            radius += rr, ++n;
+        }
+    }
+    radius /= n;
+    for (std::size_t t : tread)
+        for (int k = 0; k < 4; ++k)
+            if (std::fabs(std::hypot(vx(h.polys[t].v[k], 1), vx(h.polys[t].v[k], 2)) - radius) > 2) return h;
+    // The round tread stays inside the tyre the side squares show (owner, 2026-12-13: "holes or not closed object for
+    // the wheels"). Their texture is a round rim in a tyre that reaches the square's edge across but only the
+    // hexagon's flats up and down (the Lancia's: 354 across, about 300 up); a tread at the hexagon's corner radius
+    // ran past the tyre above and below, and through that open ring the culled tread's inside showed the ground.
+    double tyre = radius;
+    for (std::size_t i = 0; i < h.polys.size(); ++i) {
+        if (std::find(tread.begin(), tread.end(), i) != tread.end()) continue;
+        tyre = std::min(tyre, side_tyre_radius(h, h.polys[i], w));
+    }
+    if (tyre < 0.7 * radius) return h;  // (not the tyre texture expected: the game's wheel as it is)
+    radius = tyre;
+    // The first quad's pattern: per corner its side on X and whether it is at the edge's first angle (counterclockwise
+    // in Y, Z) or its second.
+    const HPoly& p0 = h.polys[tread[0]];
+    double a_lo = angle(p0.v[0]);
+    for (int k = 1; k < 4; ++k) {
+        double d = std::remainder(angle(p0.v[k]) - a_lo, 2 * 3.14159265358979);
+        if (d < -0.1) a_lo = angle(p0.v[k]);
+    }
+    int side[4], second[4];
+    for (int k = 0; k < 4; ++k) {
+        side[k] = vx(p0.v[k], 0) > 0 ? 1 : 0;
+        const double d = std::remainder(angle(p0.v[k]) - a_lo, 2 * 3.14159265358979);
+        if (std::fabs(d) > 0.01 && std::fabs(d - 3.14159265358979 / 3) > 0.01) return h;
+        second[k] = std::fabs(d) > 0.01 ? 1 : 0;
+    }
+    r = h;
+    const std::size_t base = r.xyz.size() / 3;
+    for (int s = 0; s < kRoundSides; ++s) {
+        const double a = a_lo + 2 * 3.14159265358979 * s / kRoundSides;
+        for (int x = 0; x < 2; ++x) {
+            r.xyz.push_back(std::int16_t(x ? std::lround(w) : -std::lround(w)));
+            r.xyz.push_back(std::int16_t(std::lround(radius * std::cos(a))));
+            r.xyz.push_back(std::int16_t(std::lround(radius * std::sin(a))));
+        }
+    }
+    std::vector<HPoly> polys;
+    for (std::size_t i = 0; i < h.polys.size(); ++i) {
+        if (i == tread[0]) {
+            for (int s = 0; s < kRoundSides; ++s) {
+                HPoly q = p0;
+                for (int k = 0; k < 4; ++k) {
+                    const int seg = (s + second[k]) % kRoundSides;
+                    q.v[k] = std::uint16_t(base + std::size_t(seg) * 2 + std::size_t(side[k]));
+                }
+                polys.push_back(q);
+            }
+        }
+        if (std::find(tread.begin(), tread.end(), i) != tread.end()) continue;
+        HPoly q = h.polys[i];
+        // A side square is cut to an exact circle a unit past the tread (its corners are rounded to whole units),
+        // still inside the opaque texels (side_tyre_radius kept half a texel back): from the side the tyre is round,
+        // not the texture's texel edge.
+        if (side_tyre_radius(h, q, w) < 1e29) {
+            double half = 0;
+            for (int k = 0; k < 4; ++k) half = std::max(half, std::fabs(vx(q.v[k], 1)));
+            q.disc = float((radius + 1) / half);
+        }
+        polys.push_back(q);
+    }
+    r.polys = std::move(polys);
+    if (!r.vnormal.empty()) return r.ok = false, h;  // (vertex-lit wheels: not met; left as they are)
+    return r;
+}
+
 // ---- The emitter -------------------------------------------------------------------------------------------------
 
 enum class Path {
@@ -244,6 +410,7 @@ struct Ctx {
     bool scenery = false;    // (D0005 step 3) a model entry (object_entry), not a course block
     bool scale_y = false;    // (worker BF) sprite: 0x06019994's transform (Y scaled by `size`), not 0x060198cc's
     bool particle = false;   // (worker BF) sprite: a dust or puff card (0x06019936)
+    bool round = false;      // a race's model (object_entry, car_model): a car's wheel drawn round (round_wheel)
 };
 
 struct Vert {
@@ -365,7 +532,10 @@ bool eye_in_model(const Mat& m, int shift, const HostModel& h, double margin = 0
 
 // The model's polygons with the context's matrix into the frame's host list.
 void emit(const Ctx& c, std::uint32_t model_addr, bool sprite) {
-    const HostModel& h = model_of(model_addr, sprite);
+    const HostModel& game_model = model_of(model_addr, sprite);
+    const bool round =
+        c.round && c.float_geo && !c.no_cull && !sprite && g_car_wheel.count(model_addr) != 0 && round_wheels_on();
+    const HostModel& h = round ? round_wheel(model_addr, game_model) : game_model;
     if (!h.ok) return;
     const std::size_t nv = h.xyz.size() / 3;
     g_verts.resize(nv);
@@ -491,6 +661,7 @@ void emit(const Ctx& c, std::uint32_t model_addr, bool sprite) {
             const std::uint32_t t = h.tex + std::uint32_t(std::int32_t(std::int16_t(p.colour)));
             o.pmod = u16(t), o.colr = u16(t + 2), o.srca = u16(t + 4), o.size = u16(t + 6);
             o.ctrl = std::uint16_t(0x1002 | (attr_high & 0x30));
+            o.disc = p.disc;
         } else {
             o.pmod = pmod, o.colr = p.colour, o.ctrl = colour_ctrl;
         }
@@ -582,8 +753,28 @@ struct FadeView {
     bool known[128] = {};             // decided (its piece's state sticks while it stays on screen)
     std::int32_t label[128] = {};     // its piece's name, kept while the piece is on screen
     std::int32_t next_label = 0;
+    float reach[128] = {};            // (the reach, below) the share of the slot drawn, 0..1, eased by kFadeStep
 };
 FadeView g_fade[2];
+
+// ---- The reach (owner, 2026-12-13: "draw_distance = extended") --------------------------------------------------------
+// With a reach of N slots the host draws the course blocks within N slots along the course of a block in the game's
+// list for the view (before and after it; the course's slots are in order along it and wrap at its last), not the
+// whole course: the pop-in at the end of the game's list moves N blocks further out, and the course far away (a road
+// climbing the hillside the backdrop paints) is not drawn. A block entering or leaving the reach fades over
+// 1 / kFadeStep frames by the backdrop rule's dither, so its edge never pops; its scenery and its cars go with it. 0:
+// the whole course (draw_distance = full).
+int g_reach = 0;
+int g_slot_count = 0;  // the course's slots: the last with a block, plus one
+
+bool in_reach(const FadeView& f, int slot) {
+    if (g_reach <= 0 || f.in_list[slot]) return true;
+    // (wrapped at the course's last slot and at 128, the selection's own wrap: either may be the lap's seam)
+    for (const int n : {std::max(g_slot_count, 1), 128})
+        for (int d = 1; d <= g_reach; ++d)
+            if (f.in_list[(slot + d) % n] || f.in_list[((slot - d) % n + n) % n]) return true;
+    return false;
+}
 
 void course_copy() {
     std::vector<std::uint32_t> sig;
@@ -596,6 +787,7 @@ void course_copy() {
     if (sig == g_signature) return;
     g_signature = sig;
     g_models.clear();
+    g_round.clear();
     g_slot_models.clear();
     g_model_slot.clear();
     g_fade[0] = g_fade[1] = {};
@@ -608,6 +800,9 @@ void course_copy() {
         g_slot_models.push_back(m);
         ++g_stats.models;
     }
+    g_slot_count = 0;
+    for (int slot = 0; slot < 128; ++slot)
+        if (sig[std::size_t(slot) * 2] != 0) g_slot_count = slot + 1;
     ++g_stats.copies;
     g_stats.slots += g_slot_models.size();
     // (debug) LOD: block models whose boxes mostly overlap (a low-detail model of the same ground would).
@@ -865,6 +1060,18 @@ void fade_update(int vi) {
     f.cut = !f.valid || dx * dx + dy * dy + dz * dz > kCut * kCut;
     std::memcpy(f.eye, eye, sizeof eye);
     f.valid = true;
+    // The reach: eased toward in (1) or out (0); set at once after a cut.
+    for (int s = 0; s < 128; ++s) {
+        const float target = in_reach(f, s) ? 1.0f : 0.0f;
+        float& r = f.reach[s];
+        r = f.cut ? target : target > r ? std::min(target, r + kFadeStep) : std::max(target, r - kFadeStep);
+    }
+}
+
+// The share of the slot left out by the reach (0: drawn whole).
+float reach_share(int vi, int slot) {
+    if (g_reach <= 0 || slot < 0 || slot > 127) return 0.0f;
+    return 1.0f - g_fade[vi].reach[slot];
 }
 
 // A candidate: out of the game's list, its lowest vertex more than kLow dots above the horizon.
@@ -1083,9 +1290,11 @@ void decide(int vi, const std::array<std::pair<std::int64_t, std::int64_t>, 128>
 
 // The share left out of the slot's scenery this frame: its block's, when the block was drawn this frame.
 float slot_share(int vi, int slot) {
-    if (slot < 0 || slot > 127 || fade_off()) return 0.0f;
+    if (slot < 0 || slot > 127) return 0.0f;
+    const float reach = reach_share(vi, slot);
+    if (fade_off()) return reach;
     const FadeView& f = g_fade[vi];
-    return f.seen[std::size_t(slot)] == g_stats.frames + 1 ? f.share[std::size_t(slot)] : 0.0f;
+    return std::max(reach, f.seen[std::size_t(slot)] == g_stats.frames + 1 ? f.share[std::size_t(slot)] : 0.0f);
 }
 
 void emit_course(int vi) {
@@ -1132,6 +1341,10 @@ void emit_course(int vi) {
             ++g_stats.course_blocks_culled;
             continue;
         }
+        if (const auto ms = g_model_slot.find(model); ms != g_model_slot.end() && reach_share(vi, ms->second) >= 1.0f) {
+            ++g_stats.course_blocks_culled;  // (out of the reach)
+            continue;
+        }
         auto it = g_taken.find(std::uint64_t(vi) << 32 | model);
         // Float geometry: the block's polygons all come from here (the game's own copies are not drawn).
         c.taken = !c.float_geo && it != g_taken.end() ? &it->second : nullptr;
@@ -1140,9 +1353,9 @@ void emit_course(int vi) {
         g_stats.course_polys += g_out->size() - before;
         // (the backdrop rule, below: the slot's polygons and whether it is a candidate)
         const auto ms = g_model_slot.find(model);
-        if (rule && ms != g_model_slot.end() && range[std::size_t(ms->second)].first < 0) {
+        if (ms != g_model_slot.end() && range[std::size_t(ms->second)].first < 0) {
             range[std::size_t(ms->second)] = {std::int64_t(before), std::int64_t(g_out->size())};
-            cand[std::size_t(ms->second)] = candidate(vi, ms->second, h);
+            if (rule) cand[std::size_t(ms->second)] = candidate(vi, ms->second, h);
         }
         const float share = 0.0f;  // (survey print: decided after the loop)
         if (survey && g_out->size() > before) {
@@ -1188,9 +1401,9 @@ void emit_course(int vi) {
             }
         }
     }
-    if (!rule) return;
-    // The backdrop rule: the pieces' decisions, then each slot's polygons faded or left out.
-    decide(vi, range, cand);
+    if (!rule && g_reach <= 0) return;
+    // The backdrop rule: the pieces' decisions, then each slot's polygons faded or left out (and by the reach).
+    if (rule) decide(vi, range, cand);
     const FadeView& f = g_fade[vi];
     std::vector<HostPoly>& out = *g_out;
     std::size_t to = first;
@@ -1198,7 +1411,7 @@ void emit_course(int vi) {
     for (int s = 0; s < 128; ++s) {
         const auto& rg = range[std::size_t(s)];
         if (rg.first < 0) continue;
-        const float sh = f.share[std::size_t(s)];
+        const float sh = std::max(rule ? f.share[std::size_t(s)] : 0.0f, reach_share(vi, s));
         if (sh >= 1.0f) ++g_stats.backdrop_hidden;
         else if (sh > 0.0f) ++g_stats.backdrop_fading;
         for (std::int64_t i = rg.first; i < rg.second; ++i) share_of[std::size_t(i) - first] = sh;
@@ -1910,6 +2123,10 @@ void set_host_draw(bool modern, bool full, double aspect) {
     g_full = modern && full;
     g_aspect = aspect > 0 ? aspect : 4.0 / 3.0;
 }
+void set_reach(int slots) {
+    g_reach = std::max(0, slots);
+    if (const char* e = std::getenv("STRATOS_REACH"); e && g_reach > 0) g_reach = std::max(1, std::atoi(e));  // (developer)
+}
 bool full_distance() { return g_full && capturing(); }
 void set_float_geometry(bool on) { g_float_geo = on; }
 bool float_geometry() { return g_float_geo && g_full && capturing(); }
@@ -2254,6 +2471,7 @@ void object_entry(std::uint32_t p, std::uint32_t model) {
     c.keep_far = true;
     c.float_geo = true;
     c.scenery = true;
+    c.round = true;  // (a race car's wheel among them: round_wheel)
     std::vector<HostPoly>* keep = g_out;
     g_out = &g_building;
     const std::size_t before = g_out->size();
@@ -2451,6 +2669,7 @@ void car_model(const Ctx& base, const Mat& m, std::uint32_t model) {
     if (!model) return;
     Ctx c = base;
     c.m = m;
+    c.round = true;
     g_car_models.insert(model);  // (the depth classes: a car part, not scenery)
     emit(c, model, false);
 }
@@ -2724,7 +2943,8 @@ void car_unseen(std::uint32_t m, std::uint32_t object) {
     if (car_debug())
         std::fprintf(stderr, "car edge: out of sight car %08x view %d\n", object, vi);
     const FadeView& fade = g_fade[vi];
-    if (!fade_off() && fade.seen[std::size_t(slot)] == g_stats.frames && fade.share[std::size_t(slot)] > 0.0f) {
+    if ((!fade_off() && fade.seen[std::size_t(slot)] == g_stats.frames && fade.share[std::size_t(slot)] > 0.0f) ||
+        reach_share(vi, slot) > 0.0f) {  // (out of the reach, or fading at its edge)
         g_hook_ms += ms_since(t0);
         return;
     }
@@ -2842,6 +3062,7 @@ void reset() {
     g_fade[0] = g_fade[1] = {};
     g_model_slot.clear();
     g_models.clear();
+    g_round.clear();
     g_slot_models.clear();
     g_signature.clear();
     g_seq = 0;

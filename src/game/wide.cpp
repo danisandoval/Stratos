@@ -120,7 +120,10 @@ Polygon start(Ptr<uint> r) {
     Polygon poly;
     poly.cpu = p == kSlaveBlock ? 1 : 0;
     poly.chain = std::uint8_t(G<uint>(p + 36).get() & 0xff);
-    poly.offset_model = g_offset_model;
+    // An offset model is 2D only when its screen offset (+160 / +162, added by 0x06019590) is not zero: at (0, 0) it
+    // projects as any 3D model (the Championship ending's figure, 0x0601ed24; the race HUD's car and the menus' cars
+    // have offsets). As 2D the widened picture anchored the figure with the HUD, off the car (issue 1, 2026-12-14).
+    poly.offset_model = g_offset_model && (G<short>(p + 160) != 0 || G<short>(p + 162) != 0);
     poly.billboard = g_billboard;
     poly.particle = g_particle;
     poly.attr = G<ushort>(p + 128);
@@ -278,6 +281,7 @@ struct Selection {
 };
 Selection g_sel[2];  // the list at 0x060AA104 (player 1, 1P), at 0x060AA198 (player 2)
 SideStats g_stats;
+bool g_side_check = false;  // (set_side_check) the other memories hashed around each side run
 void clear_selections() { g_sel[0] = g_sel[1] = {}; }
 
 // 0x060081b8's walk for `sector` (as 0x060082fc's, with the caller's base and cap): the 128-entry table's slots.
@@ -397,7 +401,7 @@ void side_run(bool two_views) {
         };
         return h(mem.sound_ram) ^ (h(mem.vdp1_vram) * 3) ^ (h(mem.vdp2_vram) * 7) ^ (h(mem.vdp2_cram) * 11);
     };
-    const std::uint64_t others_before = others();
+    const std::uint64_t others_before = g_side_check ? others() : 0;
     const std::uint32_t seed = G<uint>(0x060d0050);
     const std::size_t before = g_building.polygons.size();
     const bool throws = sat::fatal_throws;
@@ -415,7 +419,7 @@ void side_run(bool two_views) {
     g_have_open = false;
     sat::fatal_throws = throws;
     if (G<uint>(0x060d0050) != seed) ++g_stats.seed_moved;
-    if (others() != others_before) ++g_stats.other_touched;
+    if (g_side_check && others() != others_before) ++g_stats.other_touched;
     mem.wram_h = wram_h;
     mem.wram_l = wram_l;
     for (std::size_t i = 0; i < regs.size(); ++i) mem.devices()[i]->regs() = regs[i];
@@ -436,6 +440,7 @@ void selection(std::uint32_t out, std::uint8_t sector, std::uint32_t base, std::
 }
 
 const SideStats& side_stats() { return g_stats; }
+void set_side_check(bool on) { g_side_check = on; }
 
 void seal(bool two_views) {
     if (!g_on) return;
@@ -447,9 +452,16 @@ void seal(bool two_views) {
     ++g_sel[0].age, ++g_sel[1].age;
     far::seal(g_building, two_views);
     g_building.id = g_next_id++;
+    // The oldest frame dropped gives its vectors' storage to the next one (no regrowth from empty every field).
+    Frame spare;
+    if (g_sealed.size() == kKeep) spare = std::move(g_sealed.back()), g_sealed.pop_back();
     g_sealed.insert(g_sealed.begin(), std::move(g_building));
-    if (g_sealed.size() > kKeep) g_sealed.resize(kKeep);
-    g_building = {};
+    // A fresh frame that keeps only the dropped one's vector storage (any other member starts at its default).
+    g_building = Frame{};
+    spare.polygons.clear(), spare.host.clear(), spare.handled.clear();
+    g_building.polygons = std::move(spare.polygons);
+    g_building.host = std::move(spare.host);
+    g_building.handled = std::move(spare.handled);
 }
 
 const std::vector<Frame>& sealed() { return g_sealed; }

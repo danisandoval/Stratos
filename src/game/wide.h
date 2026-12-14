@@ -104,6 +104,9 @@ struct HostPoly {
     // (worker BG) Made for an offset entry (0x06018960 / 0x060189b8: a menu's car, drawn at a screen offset): placed
     // by app::menu_models in place of the entry's captured polygons; never drawn in a race's 3D scene.
     bool offset = false;
+    // (round_wheel) A car wheel's side square cut to an exact circle: its radius in half the square (texture space),
+    // 0 none (gfx::Vdp1Poly3D::disc).
+    float disc = 0;
 };
 
 struct Frame {
@@ -124,6 +127,12 @@ bool capturing();
 // block and its scenery, whatever the game's selection, and worker Z's side run off. `aspect`: the picture's (the
 // widened test's extents).
 void set_host_draw(bool modern, bool full, double aspect);
+// With `full`: 0 draws the whole course (draw_distance = full); N > 0 only the course blocks within N slots along the
+// course of the game's list, faded in at the edge (draw_distance = extended, kExtendedReach; owner, 2026-12-13).
+void set_reach(int slots);
+constexpr int kExtendedReach = 12;  // (owner, 2026-12-13: "a little bit more"; 16 starts the forest's hanging road)
+// The reach a draw_distance setting takes (0 game, 1 full, 2 extended).
+inline int reach_of(int draw_distance) { return draw_distance == 2 ? kExtendedReach : 0; }
 bool full_distance();
 // (D0005 step 2) [video] geometry = float: with the full draw distance the course blocks are drawn by the host from
 // their model data, every polygon, the facing test and the near clip in float (the game's own copies, captured, are
@@ -298,9 +307,13 @@ struct SideStats {
     std::uint64_t runs = 0, blocks = 0, models = 0, objects = 0, polygons = 0;
     std::uint64_t selections = 0, seals = 0, seals_selected = 0;  // selection calls, list builds, of them with one
     std::uint64_t seed_moved = 0;     // runs in which the random seed 0x060D0050 moved before the restore
-    std::uint64_t other_touched = 0;  // runs that changed sound RAM or the VDP memories (should stay 0)
+    std::uint64_t other_touched = 0;  // runs that changed sound RAM or the VDP memories (should stay 0; checked only
+                                      // with set_side_check)
 };
 const SideStats& side_stats();
+// (run) hashes sound RAM and the VDP memories before and after each side run for `other_touched`: about 3 MB a field,
+// a developer's check (play leaves it off).
+void set_side_check(bool on);
 
 // The sealed frames, newest first (a few kept), to pair with the list the VDP1 shows.
 const std::vector<Frame>& sealed();

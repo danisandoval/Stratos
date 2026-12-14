@@ -515,6 +515,8 @@ public:
             for (int attempt = 0;; ++attempt) {
                 rhi::CommandList* cl = device_->begin();
                 render_scaled(*cl, view, vdp1, vdp1_key, W, H, wide);
+                if (!starget_read_)
+                    starget_read_ = readback_buffer(starget_layout_.offset + starget_layout_.bytes, "scaled display readback");
                 cl->use(starget_.get(), rhi::UseCopySrc);
                 cl->copyTextureToBuffer(starget_read_.get(), starget_layout_, starget_.get());
                 last_ = device_->submit(cl);
@@ -1447,7 +1449,7 @@ private:
             starget_ = device_->createTexture(td);
             set_->set(kScaledDisplayEntry, starget_.get());
             starget_layout_ = device_->copyLayout(rhi::Format::RGBA8Unorm, td.w, td.h, 0);
-            starget_read_ = readback_buffer(starget_layout_.offset + starget_layout_.bytes, "scaled display readback");
+            starget_read_.reset();  // (made by compose_scaled when a picture is read back; play never needs it)
             starget_w_ = W, starget_h_ = H;
         }
         if (wide) {

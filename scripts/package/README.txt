@@ -34,6 +34,12 @@ Where things live (all in this folder)
                 with empty backup memory. Delete the file to start over.
 - local\logs\   a crash report, if the program ever crashes.
 
+Updates
+At a start, Stratos asks GitHub whether there is a newer release. If there is, it asks you once whether to update.
+Yes downloads it from this project's GitHub releases, checks it, puts it in place of stratos.exe (with this README,
+LICENSE and the notices) and starts again; stratos.ini, stratos.sav and Stratos.bat are kept. Not now asks no more
+about that release. To turn the check off, set check_updates = false under [game] in stratos.ini.
+
 Options for one run go after Stratos.bat, for example:  Stratos.bat --scale 4
   --disc <file.chd>   another disc image      --scale N    window size
   --save <file>       another save file       --fields N   stop after N fields (60 a second)

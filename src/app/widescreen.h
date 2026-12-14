@@ -33,8 +33,10 @@ void menu_models(const std::uint8_t* vram, std::vector<gfx::Vdp1Poly3D>& out);
 // matches (menus, 2D screens): show it 4:3.
 // With `modern` (D0005 decision 8): no side or replacing commands; the frame's 3D polygons go to out.polys instead,
 // for the modern renderer's 3D pass (any margin, 0 included).
+// `hud_cells`, when given, are wide_hud_cells of the same view and size, already made by the caller (not made again).
 bool build_wide(const std::uint8_t* vram, const gfx::Vdp2View& vdp2, int width, int height, int margin, int hud,
-                gfx::Vdp1Wide& out, WideStats* stats, bool modern = false);
+                gfx::Vdp1Wide& out, WideStats* stats, bool modern = false,
+                const std::vector<std::array<int, 4>>* hud_cells = nullptr);
 
 // The screen boxes (native dots, x0 y0 x1 y1) of the non-empty characters of the VDP2 `layers` (bit n: NBGn) on a
 // w x h display: the VDP2 HUD's pieces, clustered with the VDP1's 2D commands into elements (Vdp1Wide::hud_boxes).

@@ -141,14 +141,12 @@ void wide_hud_cells(const std::uint8_t* regs, const std::uint8_t* vram, std::uin
 
 namespace {
 
-// A race car's part class for vdp1m.hlsl depth_pass, in corner[2].w (D0005 "The rear wheel cut by its arch"): 0 not
-// a solid car part, 1 a body face (by depth against the others: BG's rule), 2 a wheel or a body's untextured black face
-// (a wheel arch's inside): those two keep the game's order against each other, so the rim stays whole over the arch
-// the low-poly wheel passes through, while the painted flank still hides the tyre's corners by depth.
-float car_class(std::uint32_t model, const gfx::Vdp1Poly3D& g) {
+// A race car's part in corner[2].w for vdp1m.hlsl depth_pass (D0005 "The rear wheel cut by its arch"): 0 not a solid
+// car part, 2 a wheel, 1 the rest. The shader puts a wheel's pixels and a car part's near-black pixels (the arches'
+// insides) in its class 2, per pixel (arch_or_wheel).
+float car_class(std::uint32_t model) {
     if (!wide::solid_car_model(model)) return 0.0f;
-    const bool arch = g.kind == 1 && (g.colr & 0x7fff) == 0;
-    return wide::wheel_car_model(model) || arch ? 2.0f : 1.0f;
+    return wide::wheel_car_model(model) ? 2.0f : 1.0f;
 }
 
 // A captured polygon's drawing words and camera-space corners for the modern renderer (its view, anchor and order
@@ -508,7 +506,11 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
             queued.emplace_back(std::uint32_t(q.cpu) << 8 | q.chain, b, s, std::uint32_t(q.unit) * 8);
         }
     std::sort(queued.begin(), queued.end());
-    if (const char* e = std::getenv("STRATOS_CHAIN_DUMP"); e && std::strtoull(e, nullptr, 10) == sat::machine().field) {
+    static const std::uint64_t chain_dump = [] {  // (STRATOS_CHAIN_DUMP=<field>: a developer's dump; read once)
+        const char* e = std::getenv("STRATOS_CHAIN_DUMP");
+        return e ? std::strtoull(e, nullptr, 10) : 0ull;
+    }();
+    if (chain_dump && chain_dump == sat::machine().field) {
         auto at = walk_order(vram);
         {
             std::vector<std::pair<std::uint32_t, std::uint32_t>> byw;
@@ -599,7 +601,7 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
         gfx::Vdp1Poly3D g{};
         if (!fill_poly(p, g)) continue;
         g.corner[0][3] = float(p.half_y);  // (its view's rows: the walk clips to them)
-        if (!p.billboard) g.corner[2][3] = car_class(p.model_addr, g);  // (hides dust by depth; car_class)
+        if (!p.billboard) g.corner[2][3] = car_class(p.model_addr);  // (hides dust by depth; car_class)
         if (p.queued) {
             g.anchor = std::uint32_t(p.unit) * 8;
         } else if (!anchor_of(std::uint32_t(p.cpu) << 8 | p.chain, modern_key(p), g.anchor)) {
@@ -692,8 +694,9 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
         for (int k = 0; k < 4; ++k)
             for (int c = 0; c < 3; ++c) g.corner[k][c] = h.corner[k][c];
         g.corner[0][3] = float(h.half_y);  // (its view's rows: the walk clips to them)
-        if (!h.billboard) g.corner[2][3] = car_class(h.model, g);  // (hides dust by depth; car_class)
+        if (!h.billboard) g.corner[2][3] = car_class(h.model);  // (hides dust by depth; car_class)
         g.corner[3][3] = h.fade;  // (far.cpp's backdrop rule: the share of its pixels dithered out)
+        g.disc = h.disc;          // (far.cpp round_wheel: a wheel's side square cut to a circle)
         if (h.billboard) {
             float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
             for (int k = 0; k < 4; ++k)
@@ -728,6 +731,8 @@ void modern_polys(const wide::Frame& frame, std::vector<gfx::Vdp1Poly3D>& polys,
     }
     // By anchor (the walk finds them), and at one anchor in the game's draw order of its chain (farther bucket first,
     // then queue order): the renderer draws them in the order the walk meets their anchors.
+    // (A stable merge sort: the polygons come nearly in order, which it uses; an introsort of small keys measured
+    // slower, 2026-12-13.)
     std::vector<std::size_t> idx(polys.size());
     for (std::size_t i = 0; i < idx.size(); ++i) idx[i] = i;
     std::stable_sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) {
@@ -947,16 +952,23 @@ void menu_models(const std::uint8_t* vram, std::vector<gfx::Vdp1Poly3D>& out) {
 }
 
 bool build_wide(const std::uint8_t* vram, const gfx::Vdp2View& vdp2, int width, int height, int margin, int hud,
-                gfx::Vdp1Wide& out, WideStats* stats, bool modern) {
+                gfx::Vdp1Wide& out, WideStats* stats, bool modern, const std::vector<std::array<int, 4>>* hud_cells) {
     if (stats) ++stats->pictures;
     static std::uint64_t serial = 0;
+    // Afresh, but the 3D polygons' storage is kept (thousands of them in a race: no regrowth every field).
+    std::vector<gfx::Vdp1Poly3D> keep = std::move(out.polys);
+    keep.clear();
     out = {};
+    out.polys = std::move(keep);
     out.serial = ++serial;
     out.width = width;
     out.margin = margin;
     out.hud = hud;
     out.vdp2_hud_layers = vdp2_hud_layers(vdp2.regs);
-    if (hud == 0) wide_hud_cells(vdp2.regs, vdp2.vram, out.vdp2_hud_layers, width, height, out.hud_boxes);
+    if (hud == 0) {
+        if (hud_cells) out.hud_boxes = *hud_cells;
+        else wide_hud_cells(vdp2.regs, vdp2.vram, out.vdp2_hud_layers, width, height, out.hud_boxes);
+    }
     // Sega Rally's race HUD, element by element (D0005's table): the speed and "MPH" below the middle-left belong to
     // the tachometer's instrument and go left with it; the rest follow the centre rule (time and lap panels left,
     // position and best times right, the countdown and messages centred).

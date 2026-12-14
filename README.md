@@ -27,6 +27,7 @@ Saturn core in BizHawk), and every change went through an architecture review.
   - [60 Hz Game Logic](#60-hz-game-logic)
   - [Sound](#sound)
   - [Portable and Private](#portable-and-private)
+  - [Updates](#updates)
 - [Known Issues](#known-issues)
 - [FAQ](#faq)
 - [Building](#building)
@@ -79,8 +80,9 @@ against the original. The original picture is kept too: the Saturn renderer at t
   and right (`hud = race | fixed | stretch`).
 - A modern 3D renderer: perspective-correct textures, a real depth buffer, and every model drawn in floating point from
   the game's own model data, in place of the Saturn's integer screen maths.
-- The whole course drawn with no pop-in, spectators and trackside objects across the whole wide picture, and the cars
-  at their best level of detail at every distance.
+- An extended draw distance: the course reaches well past the game's own, its far edge fading in, with no pop-in near
+  the car (`draw_distance = extended`, the default; `full` draws the whole course). Spectators and trackside objects
+  across the whole wide picture, and the cars at their best level of detail at every distance.
 - Nearest, bilinear or anisotropic texture filtering.
 
 #### CRT Version
@@ -104,8 +106,15 @@ the console's effects approximated natively. The music plays from your disc's CD
 #### Portable and Private
 
 Settings (`stratos.ini`) and saves (`stratos.sav`, the console's backup memory and cartridge) live beside
-`stratos.exe`, so the folder can be moved or copied. Stratos makes no network connection, and crash reports stay on
-your machine.
+`stratos.exe`, so the folder can be moved or copied. Crash reports stay on your machine.
+
+#### Updates
+
+From 1.0.2, when you start the game, Stratos asks GitHub for its latest release, once, and nothing else. If a newer
+one exists, it asks whether to update. **Yes** downloads the release, checks it against the SHA-256 GitHub publishes,
+replaces the program and starts it again; `stratos.ini`, `stratos.sav` and `Stratos.bat` are never touched. **Not now**
+leaves everything as it is, and that version is not offered again. To turn the check off, set `check_updates = false`
+under `[game]` in `stratos.ini`.
 
 ## Known Issues
 

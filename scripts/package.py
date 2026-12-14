@@ -4,7 +4,7 @@
   py -I scripts/package.py [--preset msvc-release]     (scripts\\package.cmd builds first, then runs this)
 
 Writes local/dist/Stratos/ (made afresh) and local/dist/Stratos-<version>-win64.zip (the version from
-src/app/stratos.rc), holding exactly:
+src/app/version.h), holding exactly (the update check, D0008, takes the zip by this name and these entries):
   stratos.exe   the port (static C runtime and SDL3: no DLL beside it; its imports are checked below)
   stratos.ini   the settings play makes when it has none (`stratos default-settings`), disc= empty
   Stratos.bat   runs `stratos play` from its own folder
@@ -45,6 +45,7 @@ ALLOWED_IMPORTS = {
     "kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll", "ole32.dll", "oleaut32.dll",
     "winmm.dll", "imm32.dll", "version.dll", "setupapi.dll", "cfgmgr32.dll", "hid.dll", "shlwapi.dll",
     "d3d12.dll", "dxgi.dll", "dwmapi.dll", "xaudio2_9.dll", "dbghelp.dll", "bcrypt.dll", "uxtheme.dll",
+    "winhttp.dll",  # the update check (D0008, 2026-12-13)
 }
 PERSONAL_MARKERS = (b"C:" + b"\\Users\\", b"C:" + b"/Users/", b"C:" + b"\\dev", b"C:" + b"/dev")  # in parts: no self-match
 
@@ -207,6 +208,7 @@ SYSTEM_LIBS = {
     "kernel32.lib", "user32.lib", "gdi32.lib", "winspool.lib", "shell32.lib", "ole32.lib", "oleaut32.lib", "uuid.lib",
     "comdlg32.lib", "advapi32.lib", "winmm.lib", "imm32.lib", "version.lib", "setupapi.lib", "dinput8.lib",
     "xaudio2.lib", "dbghelp.lib", "d3d12.lib", "dxgi.lib", "dwmapi.lib",
+    "winhttp.lib", "bcrypt.lib",  # the update check (D0008)
 }
 
 # Each third-party static library the link may hold -> the notice sections it brings in (keys of notice_sections()).
@@ -469,10 +471,10 @@ def main():
     commit = git("rev-parse", "--short=10", "HEAD") or "unknown"
     if git("status", "--porcelain", "--untracked-files=no"):
         commit += "+modified"
-    rc = open(os.path.join(ROOT, "src", "app", "stratos.rc"), encoding="utf-8").read()
-    m = re.search(r'VALUE "ProductVersion", "([0-9.]+)"', rc)
+    vh = open(os.path.join(ROOT, "src", "app", "version.h"), encoding="utf-8").read()
+    m = re.search(r'#define STRATOS_VERSION_TEXT "([0-9]+\.[0-9]+\.[0-9]+)"', vh)
     if not m:
-        fail("no ProductVersion in src/app/stratos.rc")
+        fail("no STRATOS_VERSION_TEXT in src/app/version.h")
     version = m.group(1)
     readme = open(os.path.join(TEMPLATES, "README.txt"), encoding="utf-8").read()
     readme = readme.replace("{commit}", commit).replace("{version}", version)

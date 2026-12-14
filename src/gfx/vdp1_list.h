@@ -109,8 +109,11 @@ struct Vdp1Poly3D {
     std::uint32_t anchor;        // the shown list's command it is drawn with (its view's local coordinates and clip)
     std::uint32_t order;         // the game's draw order (the walk's, by anchor; then the frame's key): drawn in it
     std::int32_t native_clip[4];  // inclusive rectangle, native wide dots (filled by the walk)
+    // A round cut-out (a car wheel's side square, game/far.cpp round_wheel): its pixels farther than this from the
+    // patch's centre, in half its size (texture space), are not drawn; 0 none.
+    float disc;
 };
-static_assert(sizeof(Vdp1Poly3D) == 176, "Vdp1Poly3D must match the shader's Poly");
+static_assert(sizeof(Vdp1Poly3D) == 180, "Vdp1Poly3D must match the shader's Poly");
 
 // Vdp1Poly3D::seen bits beyond "drawn" (1): a 2D command of the quad walk (no depth test or write), and a polygon
 // grown by the dot square in every pass (vdp1m.hlsl).

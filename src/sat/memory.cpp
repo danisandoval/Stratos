@@ -34,6 +34,11 @@ Memory::Memory()
     maps_.push_back({kVdp2CramBase, kVdp2CramSize, vdp2_cram.data(), nullptr});
     maps_.push_back({kSoundRamBase, kSoundRamSize, sound_ram.data(), nullptr});
     maps_.push_back({kBackupBase, kBackupSize, backup.data(), nullptr});
+    for (const Mapping& m : maps_)
+        for (std::uint32_t off = 0; off < m.size; off += kPage) {
+            const std::uint32_t page = (m.base + off) >> kPageBits;
+            if (!pages_[page]) pages_[page] = m.plain + off;  // (the first mapping wins, as in find())
+        }
 }
 
 void Memory::map_device(std::uint32_t base, std::unique_ptr<Device> dev) {
@@ -79,28 +84,28 @@ void Memory::io_write(std::uint32_t a, int size, std::uint32_t v) {
     fault(a, size, true);
 }
 
-std::uint8_t Memory::r8(std::uint32_t a) {
+std::uint8_t Memory::r8_mapped(std::uint32_t a) {
     if (std::uint8_t* h = host(a, 1)) return h[0];
     return std::uint8_t(io_read(a, 1));
 }
-std::uint16_t Memory::r16(std::uint32_t a) {
+std::uint16_t Memory::r16_mapped(std::uint32_t a) {
     if (std::uint8_t* h = host(a, 2)) return std::uint16_t((h[0] << 8) | h[1]);
     return std::uint16_t(io_read(a, 2));
 }
-std::uint32_t Memory::r32(std::uint32_t a) {
+std::uint32_t Memory::r32_mapped(std::uint32_t a) {
     if (std::uint8_t* h = host(a, 4))
         return (std::uint32_t(h[0]) << 24) | (std::uint32_t(h[1]) << 16) | (std::uint32_t(h[2]) << 8) | h[3];
     return io_read(a, 4);
 }
-void Memory::w8(std::uint32_t a, std::uint8_t v) {
+void Memory::w8_mapped(std::uint32_t a, std::uint8_t v) {
     if (std::uint8_t* h = host(a, 1)) { h[0] = v; return; }
     io_write(a, 1, v);
 }
-void Memory::w16(std::uint32_t a, std::uint16_t v) {
+void Memory::w16_mapped(std::uint32_t a, std::uint16_t v) {
     if (std::uint8_t* h = host(a, 2)) { h[0] = std::uint8_t(v >> 8); h[1] = std::uint8_t(v); return; }
     io_write(a, 2, v);
 }
-void Memory::w32(std::uint32_t a, std::uint32_t v) {
+void Memory::w32_mapped(std::uint32_t a, std::uint32_t v) {
     if (std::uint8_t* h = host(a, 4)) {
         h[0] = std::uint8_t(v >> 24); h[1] = std::uint8_t(v >> 16); h[2] = std::uint8_t(v >> 8); h[3] = std::uint8_t(v);
         return;

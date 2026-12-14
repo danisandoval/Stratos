@@ -82,9 +82,11 @@ void test_settings(const fs::path& dir) {
     CHECK(!parse_crt_beam_brightness("24", r) && !parse_crt_beam_brightness("101", r) &&
           !parse_crt_beam_brightness("6o", r));
     CHECK_EQ(resolution_text(3), std::string("3x"));
-    CHECK_EQ(s.draw_distance, 1);  // full (D0005, worker AE)
-    CHECK(text.find("draw_distance = full") != std::string::npos);
+    CHECK_EQ(s.draw_distance, 2);  // extended (owner, 2026-12-13; full before)
+    CHECK(text.find("draw_distance = extended") != std::string::npos);
     CHECK(parse_draw_distance("game", r) && r == 0 && !parse_draw_distance("far", r));
+    CHECK(parse_draw_distance("extended", r) && r == 2 && draw_distance_text(2) == "extended");
+    CHECK(parse_draw_distance("full", r) && r == 1 && draw_distance_text(1) == "full");
     CHECK_EQ(s.depth, 0);  // auto (D0005, worker AF)
     CHECK(text.find("depth = auto") != std::string::npos);
     CHECK(parse_depth("fallback", r) && r == 2 && parse_depth("rov", r) && r == 1 && !parse_depth("zbuffer", r));

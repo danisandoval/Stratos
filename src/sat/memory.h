@@ -51,13 +51,37 @@ struct MemoryFault {
 class Memory {
 public:
     Memory();
+    Memory(const Memory&) = delete;  // (its mappings and pages point into its own images)
+    Memory& operator=(const Memory&) = delete;
 
-    std::uint8_t r8(std::uint32_t a);
-    std::uint16_t r16(std::uint32_t a);
-    std::uint32_t r32(std::uint32_t a);
-    void w8(std::uint32_t a, std::uint8_t v);
-    void w16(std::uint32_t a, std::uint16_t v);
-    void w32(std::uint32_t a, std::uint32_t v);
+    // Big-endian accesses. Plain memory (work RAM, VRAM, sound RAM...: nearly every access the game makes) is reached
+    // inline through a page table; devices and the rest through the mapping list (the same bytes either way).
+    std::uint8_t r8(std::uint32_t a) {
+        if (const std::uint8_t* h = wram(a, 1)) return h[0];
+        return r8_mapped(a);
+    }
+    std::uint16_t r16(std::uint32_t a) {
+        if (const std::uint8_t* h = wram(a, 2)) return std::uint16_t((h[0] << 8) | h[1]);
+        return r16_mapped(a);
+    }
+    std::uint32_t r32(std::uint32_t a) {
+        if (const std::uint8_t* h = wram(a, 4))
+            return (std::uint32_t(h[0]) << 24) | (std::uint32_t(h[1]) << 16) | (std::uint32_t(h[2]) << 8) | h[3];
+        return r32_mapped(a);
+    }
+    void w8(std::uint32_t a, std::uint8_t v) {
+        if (std::uint8_t* h = wram(a, 1)) h[0] = v;
+        else w8_mapped(a, v);
+    }
+    void w16(std::uint32_t a, std::uint16_t v) {
+        if (std::uint8_t* h = wram(a, 2)) h[0] = std::uint8_t(v >> 8), h[1] = std::uint8_t(v);
+        else w16_mapped(a, v);
+    }
+    void w32(std::uint32_t a, std::uint32_t v) {
+        if (std::uint8_t* h = wram(a, 4))
+            h[0] = std::uint8_t(v >> 24), h[1] = std::uint8_t(v >> 16), h[2] = std::uint8_t(v >> 8), h[3] = std::uint8_t(v);
+        else w32_mapped(a, v);
+    }
 
     // Host pointer to `len` bytes of plain memory at `a` (RAM/VRAM images), or null for I/O or unmapped.
     std::uint8_t* host(std::uint32_t a, std::uint32_t len);
@@ -86,6 +110,24 @@ private:
         Device* dev;
     };
     const Mapping* find(std::uint32_t phys, std::uint32_t len);
+    // `len` bytes at `a` in plain memory (a RAM or VRAM image), through the page table, or null (a device, unmapped,
+    // on-chip, or an access across a page's end: the mapping list decides those).
+    std::uint8_t* wram(std::uint32_t a, std::uint32_t len) {
+        const std::uint32_t p = physical(a);
+        if (p >= kPagedSpan || (p & (kPage - 1)) + len > kPage) return nullptr;
+        std::uint8_t* const page = pages_[p >> kPageBits];
+        return page ? page + (p & (kPage - 1)) : nullptr;
+    }
+    // The plain mappings by 4 KiB page of the 27-bit bus (every plain mapping is page-aligned; the first mapping that
+    // holds a page wins, as find() decides).
+    static constexpr std::uint32_t kPageBits = 12, kPage = 1u << kPageBits, kPagedSpan = 0x08000000;
+    std::vector<std::uint8_t*> pages_ = std::vector<std::uint8_t*>(kPagedSpan >> kPageBits, nullptr);
+    std::uint8_t r8_mapped(std::uint32_t a);
+    std::uint16_t r16_mapped(std::uint32_t a);
+    std::uint32_t r32_mapped(std::uint32_t a);
+    void w8_mapped(std::uint32_t a, std::uint8_t v);
+    void w16_mapped(std::uint32_t a, std::uint16_t v);
+    void w32_mapped(std::uint32_t a, std::uint32_t v);
     std::uint32_t io_read(std::uint32_t a, int size);
     void io_write(std::uint32_t a, int size, std::uint32_t v);
     void fault(std::uint32_t a, int size, bool write);

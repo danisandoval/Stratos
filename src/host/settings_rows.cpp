@@ -55,8 +55,8 @@ const std::vector<SettingsRow>& settings_rows() {
                      {{"2", "2"}, {"4", "4"}, {"8", "8"}, {"16", "16"}}, SettingWhen::Now});
         r.push_back({SettingsGroup::Picture, "geometry", "GEOMETRY", "FLOAT: EVERY MODEL DRAWN WHOLE",
                      {{"float", "FLOAT"}, {"game", "GAME"}}, SettingWhen::Restart});
-        r.push_back({SettingsGroup::Picture, "draw_distance", "DRAW DISTANCE", "FULL: THE WHOLE COURSE. NO POP IN",
-                     {{"full", "FULL"}, {"game", "GAME"}}, SettingWhen::Restart});
+        r.push_back({SettingsGroup::Picture, "draw_distance", "DRAW DISTANCE", "EXTENDED: NO POP IN, NO ROAD IN SKY",
+                     {{"extended", "EXTENDED"}, {"full", "FULL"}, {"game", "GAME"}}, SettingWhen::Restart});
         // (taken when a race starts: the menu sets it now, the next race runs at it; D0007)
         r.push_back({SettingsGroup::Picture, "tick", "GAME LOGIC", "60: EVERY FIELD. FROM THE NEXT RACE",
                      {{"30", "30"}, {"60", "60"}}, SettingWhen::Now});
@@ -82,7 +82,8 @@ std::string_view group_label(SettingsGroup group) {
 }
 
 const std::vector<std::string_view>& file_only_settings() {
-    static const std::vector<std::string_view> keys = {"disc", "settings_shown", "depth", "frame_log"};
+    static const std::vector<std::string_view> keys = {"disc",         "settings_shown", "check_updates",
+                                                       "update_notified", "depth",        "frame_log"};
     return keys;
 }
 
@@ -155,7 +156,7 @@ bool row_enabled(const SettingsRow& row, const Settings& s, std::string* why) {
         if ((k == "texture_filter" || k == "anisotropy" || k == "geometry" || k == "draw_distance") && s.renderer != 1)
             return no("NEEDS THE MODERN RENDERER");
         if (k == "anisotropy" && s.texture_filter != 2) return no("NEEDS ANISOTROPIC TEXTURES");
-        if (k == "geometry" && s.draw_distance != 1) return no("NEEDS THE FULL DRAW DISTANCE");
+        if (k == "geometry" && s.draw_distance == 0) return no("NEEDS THE EXTENDED OR FULL DRAW DISTANCE");
         return true;
     case SettingsGroup::Window:
         if (k == "scale" && s.fullscreen) return no("NO EFFECT IN FULL SCREEN");

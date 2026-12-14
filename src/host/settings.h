@@ -20,6 +20,11 @@ struct Settings {
     // converted constants; no in-between pictures) or 30 (every second field, as on the Saturn). Taken when a race
     // starts; forced to 30 with resolution = original.
     int tick = 60;
+    // The update check (D0008): true (default) asks GitHub for the latest release at a start played by hand and offers
+    // a newer one once. File only.
+    bool check_updates = true;
+    // The release last offered ("1.0.2"), whatever the answer; empty: none yet. File only, written by the check.
+    std::string update_notified;
     // [window]
     int scale = 3;           // the window's client area is scale x 320 x 240 (1..8)
     bool fullscreen = true;  // borderless, at the desktop's size (default since 1.0.1, owner 2026-12-12)
@@ -40,9 +45,11 @@ struct Settings {
     // buffer and perspective-correct textures, at the output's size) or "saturn" (0: the VDP1's dots drawn at the
     // scale). Only with a resolution other than original.
     int renderer = 1;
-    // The modern renderer's draw distance (D0005): "full" (1, default: every course block and its scenery, drawn by
-    // the host from read-only copies) or "game" (0: what the game draws). No effect with the saturn renderer.
-    int draw_distance = 1;
+    // The modern renderer's draw distance (D0005): "extended" (2, default since the owner's 2026-12-13 request: the
+    // course blocks a few slots along the course past the game's list, faded in at the edge), "full" (1: every course
+    // block and its scenery, drawn by the host from read-only copies) or "game" (0: what the game draws). Extended and
+    // full both draw the host's geometry (float, the widescreen scenery). No effect with the saturn renderer.
+    int draw_distance = 2;
     // The modern renderer's depth path (D0005, gfx::kDepth*): "auto" (0, default: rov when the GPU has
     // rasterizer-ordered views, else fallback), "rov" (1), "fallback" (2: per-pixel fragment lists replayed in draw
     // order, the same picture without ROVs). No effect with the saturn renderer.
@@ -57,7 +64,7 @@ struct Settings {
     int anisotropy = 8;
     // The modern renderer's course geometry (D0005 step 2): "game" (0: the game's own captured copies, as before) or
     // "float" (1: the course blocks drawn from their model data, every polygon, the facing test and the near clip in
-    // float). Needs draw_distance = full. Default float (D0005 step 4; the lead's end pass checks it).
+    // float). Needs draw_distance = extended or full. Default float (D0005 step 4; the lead's end pass checks it).
     int geometry = 1;
     // How the enhanced picture reaches the screen (D0005, worker AQ 2026-12-04; gfx::kDisplay*): "sharp" (0, default:
     // the box resample) or "crt" (1: scanlines, a phosphor mask and glow at the output's size, from the 1x or 2x
@@ -146,7 +153,7 @@ std::string hud_text(int hud);
 bool parse_renderer(const std::string& text, int& renderer);
 std::string renderer_text(int renderer);
 
-// "game" -> 0, "full" -> 1 (Settings::draw_distance); false when it is neither.
+// "game" -> 0, "full" -> 1, "extended" -> 2 (Settings::draw_distance); false otherwise.
 bool parse_draw_distance(const std::string& text, int& draw_distance);
 std::string draw_distance_text(int draw_distance);
 

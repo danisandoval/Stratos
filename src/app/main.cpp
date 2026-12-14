@@ -27,7 +27,7 @@
 //                                 of the race scene 0x06011170, such as the laps 0x060AA006 and the time left
 //                                 0x060B0534; tools/port/rate_laps.ps1)
 //               [--resolution Nx] (frames drawn at N times the display size, 1x..8x, D0005; default original)
-//               [--aspect A --renderer modern [--draw-distance full|game] [--depth auto|rov|fallback] [--height N]
+//               [--aspect A --renderer modern [--draw-distance full|extended|game] [--depth auto|rov|fallback] [--height N]
 //                [--texture-filter nearest|bilinear|anisotropic] [--anisotropy 2..16]
 //                [--display crt [--crt-mask M] [--crt-strength 0..100] [--crt-output N] [--crt-phases NF
 //                 [--crt-miss K] [--crt-beam-brightness 25..100]]]]
@@ -99,12 +99,14 @@
 #include "app/input_script.h"
 #include "app/presenter.h"
 #include "app/settings_menu.h"
+#include "app/update_launch.h"
 #include "app/widescreen.h"
 #include "app/search.h"
 #include "cd/chd_disc.h"
 #include "cd/iso9660.h"
 #include "cd/sha1.h"
 #include "core/crash.h"
+#include "core/profile.h"
 #include "game/game.h"
 #include "game/lib.h"
 #include "game/quirks.h"
@@ -114,6 +116,7 @@
 #include "host/beam_clock.h"
 #include "host/disc_locate.h"
 #include "host/settings.h"
+#include "host/update_install.h"
 #include "sat/devices.h"
 #include "sat/machine.h"
 #include "sat/snapshot.h"
@@ -603,9 +606,9 @@ int run(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args)
             if (!stratos::host::parse_hud(args[++i], hud)) return fail("run: --hud is race, fixed or stretch");
         } else if (a == "--renderer" && has) {  // with --aspect: saturn (default here) or modern (D0005 decision 8)
             if (!stratos::host::parse_renderer(args[++i], run_renderer)) return fail("run: --renderer is saturn or modern");
-        } else if (a == "--draw-distance" && has) {  // with --renderer modern: full (default) or game
+        } else if (a == "--draw-distance" && has) {  // with --renderer modern: full (default), extended or game
             if (!stratos::host::parse_draw_distance(args[++i], run_draw_distance))
-                return fail("run: --draw-distance is game or full");
+                return fail("run: --draw-distance is game, extended or full");
         } else if (a == "--hw") {  // frames on the hardware adapter, not WARP (a developer's comparison; not for tests)
             run_hw = true;
         } else if (a == "--depth" && has) {  // with --renderer modern: auto (default), rov or fallback
@@ -932,8 +935,10 @@ int run(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args)
     stratos::game::wide::set_capture(wide_aspect > 0);
     // --renderer modern: the host-drawn geometry (the culled scenery; with full distance the whole course), and the
     // check of the host's polygons against the game's own.
-    stratos::game::wide::set_host_draw(wide_aspect > 0 && run_renderer == 1, run_draw_distance == 1, wide_aspect);
+    stratos::game::wide::set_host_draw(wide_aspect > 0 && run_renderer == 1, run_draw_distance != 0, wide_aspect);
+    stratos::game::wide::set_reach(stratos::game::wide::reach_of(run_draw_distance));
     stratos::game::wide::set_host_check(wide_aspect > 0 && run_renderer == 1);
+    stratos::game::wide::set_side_check(wide_aspect > 0);  // (its count printed below; play leaves it off)
     stratos::game::wide::set_float_geometry(wide_aspect > 0 && run_renderer == 1 && run_geometry == 1);
     std::uint64_t wide_seen = 0;
     stratos::game::wide::CheckCounts wide_counts;
@@ -1197,7 +1202,7 @@ int run(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args)
                     "polygons drawn %llu\n"
                     "host draw check: %llu game polygons made again, corners equal %llu, words equal %llu, missing %llu; "
                     "game-drawn polygons the host would cull: screen test %llu, near-plane cuts %llu\n",
-                    run_draw_distance ? "full" : "game", static_cast<unsigned long long>(hs.frames),
+                    stratos::host::draw_distance_text(run_draw_distance).c_str(), static_cast<unsigned long long>(hs.frames),
                     static_cast<unsigned long long>(hs.views), static_cast<unsigned long long>(hs.copies),
                     static_cast<unsigned long long>(hs.models), static_cast<unsigned long long>(hs.course_polys),
                     static_cast<unsigned long long>(hs.course_skipped_drawn),
@@ -1310,7 +1315,7 @@ PlaySettings load_play_settings(const std::vector<std::string>& args) {
 // Each field presents its picture (app::field_picture: the VDP2 state latched at its vblank-out over the VDP1
 // framebuffer it shows), at the end of the field, as soon as the field's game work and vblank-in have run.
 int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args, PlaySettings ps,
-         const std::vector<std::string>& start_again_args) {
+         const std::vector<std::string>& start_again_args, stratos::app::UpdateCheck& update) {
     const fs::path& settings_path = ps.path;
     stratos::host::Settings& settings = ps.settings;
     const stratos::host::Settings file_settings = ps.settings;  // as stratos.ini holds them (the menu's, D0006)
@@ -1320,7 +1325,8 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
     fs::path save_path = settings_path.parent_path() / "stratos.sav";
     stratos::app::InputScript input;  // --input: the pads by field, as run plays them (for measured runs)
     bool scripted = false;
-    bool by_hand = true;  // no measuring or scripted flag: the settings menu may open by itself and write (D0006)
+    // No measuring or scripted flag: the settings menu may open by itself and write (D0006), the update check runs (D0008).
+    const bool by_hand = stratos::app::played_by_hand(args);
     int window_w = 0, window_h = 0;  // --window WxH (else scale x 320 x 240)
     // --settings-shot F (a developer's): the settings menu opens at field F with selectable row --settings-row N, its
     // picture is written to --settings-shot-out (PPM) and the run ends.
@@ -1344,15 +1350,12 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
         } else if (a == "--window" && i + 1 < args.size()) {  // WxH: the window's client size (measured profiles)
             if (std::sscanf(args[++i].c_str(), "%dx%d", &window_w, &window_h) != 2 || window_w < 1 || window_h < 1)
                 return usage();
-            by_hand = false;
         }
         else if (a == "--saveram" && i + 1 < args.size()) saveram = args[++i];
         else if (a == "--fields" && i + 1 < args.size()) {
             stratos::sat::machine().stop_at_field = std::stoull(args[++i]);
-            by_hand = false;
         } else if (a == "--frame-log") {
             if (!flag("frame_log", i)) return usage();
-            by_hand = false;
         } else if (a == "--resolution") {
             if (!flag("resolution", i)) return usage();
         } else if (a == "--renderer") {
@@ -1383,7 +1386,6 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
             if (!flag("tick", i)) return usage();
         } else if (a == "--settings-shot" && i + 1 < args.size()) {
             settings_shot = std::max<std::uint64_t>(1, std::stoull(args[++i]));
-            by_hand = false;
         } else if (a == "--settings-row" && i + 1 < args.size()) {
             settings_row = std::atoi(args[++i].c_str());
         } else if (a == "--settings-shot-out" && i + 1 < args.size()) {
@@ -1391,9 +1393,11 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
         } else if (a == "--input" && i + 1 < args.size()) {
             if (std::string error; !stratos::app::load_input_script(args[++i], input, error)) return fail(error);
             scripted = true;
-            by_hand = false;
         } else return usage();
     }
+    // The update check's answer (D0008): a newer release offered once, before anything is loaded or opened. Yes puts
+    // it in place and starts it: this run ends here.
+    if (update.finish(settings_path, settings, start_again_args)) return 0;
     // Before D0006 the CRT drew from --resolution 1x or 2x: such a flag with display = crt sets the CRT version's.
     // So does `--display crt` over a file whose resolution is 1x or 2x (unless --crt-resolution is given).
     const auto from_cli = [&cli_keys](const char* key) {
@@ -1459,7 +1463,8 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
     // The modern renderer's host-drawn geometry (D0005): the scenery the game culls at its 4:3 edges and, with
     // draw_distance = full, the whole course. Read-only; never in the original mode (no capture there).
     stratos::game::wide::set_host_draw(settings.renderer == 1 && resolution != stratos::gfx::kResolutionOriginal,
-                                       settings.draw_distance == 1, settings.aspect > 0 ? settings.aspect : 2.4);
+                                       settings.draw_distance != 0, settings.aspect > 0 ? settings.aspect : 2.4);
+    stratos::game::wide::set_reach(stratos::game::wide::reach_of(settings.draw_distance));
     stratos::game::wide::set_float_geometry(settings.renderer == 1 && resolution != stratos::gfx::kResolutionOriginal &&
                                             settings.geometry == 1);
     // The settings menu (D0006): F1 or a pad's Back; by itself once on the first start played by hand.
@@ -1489,6 +1494,7 @@ int play(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args
 int snd_song(const Iso9660& iso, const std::vector<std::string>& args);  // snd_tool.cpp
 
 int main(int argc, char** argv) {
+    stratos::core::start_profile_from_env();  // (STRATOS_PROFILE=<file>: a developer's sampling profile)
     std::vector<std::string> args(argv + 1, argv + argc);
     // The settings menu's RESTART (D0006): this program again with the same arguments.
     std::vector<std::string> start_again_args = args;
@@ -1525,9 +1531,16 @@ int main(int argc, char** argv) {
     std::string error;
     std::string path;
     PlaySettings play_settings;
+    stratos::app::UpdateCheck update;
     if (cmd == "play") {
         // The player's image: --disc, STRATOS_DISC, stratos.ini's disc, a CHD beside the exe, the dev tree's local/.
         play_settings = load_play_settings(args);
+        // The update check (D0008): the program a last update replaced is removed, and the request runs while the disc
+        // is opened.
+        if (!start_again_args.empty())
+            stratos::host::update::remove_old_program(
+                fs::path(std::u8string(start_again_args[0].begin(), start_again_args[0].end())));
+        update.start(play_settings.settings, stratos::app::played_by_hand(args));
         const char* env = std::getenv("STRATOS_DISC");
         const auto choice = stratos::host::locate_play_disc(disc_arg, env ? env : "", play_settings.settings.disc,
                                                             play_settings.path.parent_path(), exe_dir(),
@@ -1558,7 +1571,7 @@ int main(int argc, char** argv) {
 
     if (cmd == "run") return run(*disc, *iso, args);
     if (cmd == "search") return stratos::app::search(*disc, *iso, args, kDefaultSaveRam);
-    if (cmd == "play") return play(*disc, *iso, args, std::move(play_settings), start_again_args);
+    if (cmd == "play") return play(*disc, *iso, args, std::move(play_settings), start_again_args, update);
     if (cmd == "snd-song") return snd_song(*iso, args);
 
     if (cmd == "info" && args.size() == 1) {

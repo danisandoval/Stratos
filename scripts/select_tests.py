@@ -45,6 +45,7 @@ PATH_RULES = [
     ("src/snd/", ["snd", "sat", "game", "app"]),
     ("src/host/", ["host", "app"]),
     ("tests/test_host", ["host"]),
+    ("tests/test_update", ["host"]),
     ("tests/test_snd", ["snd"]),
     ("tests/test_sat", ["sat"]),
     ("tests/test_game", ["game"]),

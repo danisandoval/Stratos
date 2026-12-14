@@ -27,6 +27,8 @@ stratos_test(test_output "quick;gfx")
 target_link_libraries(test_output PRIVATE stratos_gfx)
 stratos_test(test_host "quick;host")
 target_link_libraries(test_host PRIVATE stratos_host)
+stratos_test(test_update "quick;host")  # the update check and the updater's swap (D0008); no network
+target_link_libraries(test_update PRIVATE stratos_host)
 stratos_test(test_snapshot_data "data;app;sat;game")
 target_compile_definitions(test_snapshot_data PRIVATE STRATOS_EXE="$<TARGET_FILE:stratos>")
 add_dependencies(test_snapshot_data stratos)

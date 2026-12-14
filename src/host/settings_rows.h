@@ -44,7 +44,8 @@ const std::vector<SettingsRow>& settings_rows();
 std::string_view group_label(SettingsGroup group);
 
 // The keys in stratos.ini only: `disc` (a wrong one stops the game starting, which a menu inside it could not repair),
-// `settings_shown` (the menu's own memory), `depth` and `frame_log` (a developer's).
+// `settings_shown` (the menu's own memory), `check_updates` and `update_notified` (the update check's, D0008), `depth`
+// and `frame_log` (a developer's).
 const std::vector<std::string_view>& file_only_settings();
 
 // Where the rows and the file's keys disagree, each as a sentence; empty when they agree.
