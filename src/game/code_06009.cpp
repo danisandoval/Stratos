@@ -49,6 +49,9 @@ void f_06009124(uint block, uint velocity_delta, uint spin_delta) {
     if (block != 0x060b0000u) wheels += 0xd0;
     G<uint>(block + 144) = wheels;
     // (r7 from the caller goes to a frame slot that only feeds the empty hooks' arguments)
+    // +93 still holds the previous step's brake flag until 0x06008d64.
+    // Use the same first-half decision even if the pedal changes mid-tick.
+    const bool braking = rate::full() ? G<int>(block + 164) != 0 : G<byte>(block + 93) != 0;
     const std::int32_t drive = f_06008810(block, block + 152);
 
     const std::int32_t w0 = G<int>(block + 60), w1 = G<int>(block + 64), w2 = G<int>(block + 68),
@@ -144,7 +147,9 @@ void f_06009124(uint block, uint velocity_delta, uint spin_delta) {
     }
     if (drive_rear < 0) bal_rear = 0;
 
-    f_06008af8(block, drive_front + drive_rear, drive);
+    // Brake drag needs immediate feedback. Under power the second half
+    // finishes the RPM change before the new grip shortfall feeds back.
+    if (!rate::halves() || rate::full() == braking) f_06008af8(block, drive_front + drive_rear, drive);
     if (drive_front == 0 || drive_rear == 0) G<int>(block + 152) = 0;
     if (G<std::int8_t>(block + 95) == 2) {
         if (0x2666 > G<int>(block + 152)) {
@@ -231,7 +236,16 @@ void f_0600975c(uint block) {
             std::int32_t dir = (controls & 0x80) != 0 ? 1 : -1;
             if (G<std::int8_t>(0x060aa82e) != 0) dir = -dir;
             if (steer == 0 || (steer ^ dir) > 0) {
-                std::int32_t step = rate::half(sh2::fixmul(G<int>(block + 704), wrap_abs(steer)) + G<int>(block + 708));
+                const int gain = G<int>(block + 704);
+                std::int32_t step = sh2::fixmul(gain, wrap_abs(steer)) + G<int>(block + 708);
+                if (rate::halves()) {
+                    // The held input maps the magnitude to (1 + gain) * s + bias.
+                    // Compose two affine half steps by dividing the increment
+                    // by 1 + sqrt(1 + gain), including the bias.
+                    constexpr std::int64_t one = std::int64_t(1) << 32;
+                    const auto divisor = one + std::int64_t(rate::root_q32(0x10000 + gain));
+                    step = int((std::int64_t(step) * one + divisor / 2) / divisor);
+                }
                 if (dir < 0) step = wrap_neg(step);
                 steer += step;
                 if (!(0x10000 >= steer)) steer = 0x10000;

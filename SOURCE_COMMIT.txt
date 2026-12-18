@@ -1,3 +1,3 @@
-Stratos 1.0.2
-Exported from the author's private repository at commit ccd723ed04c2dd26cce6221d4fa3ec2ea37d39fe.
+Stratos 1.0.3
+Exported from the author's private repository at commit 8d71adab02c50bd6d822d5ba1739361228ab7477.
 Source: https://github.com/danisandoval/Stratos

@@ -59,6 +59,7 @@ struct Snapshot {
     std::uint32_t frame_point = 0;
     bool rate_one_field = false;  // Machine::rate's running state (D0007): the loop and the sub-step parity
     std::uint8_t rate_sub = 0;
+    std::array<std::int8_t, 2> brake_direction{};
     std::vector<std::shared_ptr<const void>> parts;  // in registration order
 };
 

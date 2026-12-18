@@ -80,6 +80,25 @@ void f_0600b028(uint block, uint path) {
     for (uint k = 0; k < 3; ++k) G<int>(f + 4 + 4 * k) = G<int>(block + 24 + 4 * k) + rate::half(G<int>(block + 36 + 4 * k));
     for (uint k = 0; k < 3; ++k) G<int>(f + 16 + 4 * k) = G<int>(block + 12 + 4 * k) + rate::half(G<int>(block + 112 + 4 * k));
     G<int>(f + 52) = f_0600b9b8(block, f + 4, f + 16, f + 0x110);
+    // Sample suspension at the original tick endpoint. The wall solver and
+    // rear-wheel slip still need the actual half-step geometry.
+    const bool first = rate::halves() && rate::full();
+    int previous[4]{};
+    if (first) {
+        const Ptr<int> pose = P<int>(f + 0xc4);
+        f_06017d24(pose);
+        for (uint j = 0; j < 3; ++j)
+            G<uint>(f + 28 + 4 * j) = G<uint>(block + 24 + 4 * j) + G<uint>(block + 36 + 4 * j);
+        f_06017dd0(pose, P<int>(f + 28));
+        f_06017fbc(pose, G<int>(block + 16) + G<int>(block + 116));
+        f_06017f70(pose, G<int>(block + 12) + G<int>(block + 112));
+        f_0601800c(pose, G<int>(block + 20) + G<int>(block + 120));
+        for (uint i = 0; i < 4; ++i) {
+            previous[i] = G<int>(block + 60 + 4 * i);
+            f_0600bff0(pose, P<int>(0x0600bc38 + 12 * i), P<int>(f + 40));
+            f_060083b4(block, f + 40, f + 0x110 + i * 20);
+        }
+    }
     for (uint k = 0; k < 6; ++k) G<int>(f + 28 + 4 * k) = 0;  // force sum +28..+36, moments +40..+48
     const Ptr<int> m = P<int>(f + 0xc4);
     // The wheel points at the next position and angles, then the rear two at the current ones.
@@ -227,6 +246,7 @@ void f_0600b028(uint block, uint path) {
         for (uint w = 0; w < 4; ++w) sum += G<int>(f + 0x78 + 12 * w + 4 * k);
         G<int>(f + 28 + 4 * k) = sum;
     }
+    const int pitch_before = G<int>(block + 112), roll_before = G<int>(block + 120);
     for (uint k = 0; k < 3; ++k)
         G<int>(block + 112 + 4 * k) =
             G<int>(block + 112 + 4 * k) + rate::half(sh2::div64(sh2::widen(G<int>(f + 40 + 4 * k)), G<int>(block + 128 + 4 * k)));
@@ -249,9 +269,16 @@ void f_0600b028(uint block, uint path) {
         const std::int64_t s = std::int64_t(k) * G<int>(block + 316) + std::int64_t(G<int>(table + 16)) * G<int>(block + 116);
         G<int>(block + 116) = G<int>(block + 116) - rate::half(sh2::mid(s) >> 8);
     }
-    G<int>(block + 12) = G<int>(block + 12) + rate::half(G<int>(block + 112));
+    // Drift to the midpoint before the spring kick so that the second
+    // ground sample does not include a full tick of acceleration. For a
+    // constant force the two moves sum to the original post-kick velocity.
+    const auto suspension_move = [first](int v, int old) {
+        if (first) return uint(rate::half(old));
+        return uint(rate::half(v)) + (rate::halves() ? uint(v) - uint(old) : 0u);
+    };
+    G<uint>(block + 12) += suspension_move(G<int>(block + 112), pitch_before);
     G<int>(block + 16) = G<int>(block + 16) + rate::half(G<int>(block + 116));
-    G<int>(block + 20) = G<int>(block + 20) + rate::half(G<int>(block + 120));
+    G<uint>(block + 20) += suspension_move(G<int>(block + 120), roll_before);
     {
         const int mass = G<int>(block + 124);
         const int nvx = G<int>(block + 36) + rate::half(sh2::div64(sh2::widen(G<int>(f + 28)), mass));
@@ -261,9 +288,13 @@ void f_0600b028(uint block, uint path) {
         G<int>(block + 40) = nvy;
         const int nvz = G<int>(block + 44) + rate::half(sh2::div64(sh2::widen(G<int>(f + 36)), mass));
         G<int>(block + 44) = nvz;
-        G<int>(block + 24) = G<int>(block + 24) + rate::half(nvx);
-        G<int>(block + 28) = G<int>(block + 28) + rate::half(nvy);
-        G<int>(block + 32) = G<int>(block + 32) + rate::half(nvz);
+        // Same endpoint integration as the player in 0x06006c4c.
+        const auto move = [](int v, int old) {
+            return uint(rate::half(v)) + (rate::halves() ? uint(int(uint(v) - uint(old)) >> 2) : 0u);
+        };
+        G<uint>(block + 24) += move(nvx, vx);
+        G<uint>(block + 28) += suspension_move(nvy, G<int>(block + 0x130));
+        G<uint>(block + 32) += move(nvz, vz);
     }
     const int deepest = G<int>(f + 52);
     if (deepest >= 0) {
@@ -282,6 +313,9 @@ void f_0600b028(uint block, uint path) {
     G<int>(block + 16) = f_0600bf58(G<int>(block + 16));
     G<int>(block + 12) = clamp_d(f_0600bf58(G<int>(block + 12)), 0x6488);
     G<int>(block + 20) = clamp_d(f_0600bf58(G<int>(block + 20)), 0x6488);
+    // Keep the previous endpoint for the second half's damper difference.
+    if (first)
+        for (uint i = 0; i < 4; ++i) G<int>(block + 60 + 4 * i) = previous[i];
 }
 
 // 0x0600b874: suspension of wheel `wheel` (r9) of the object `block` (gbr / r14), parameters at `params` (r8: point, spring +60.., height +76.., mass/4, force out, depth out, kind word) and ground record `record` (r13, looked up again when its kind is 0); returns 1 (r0) with a force along the ground normal, else 0.
@@ -311,17 +345,11 @@ int f_0600b874(uint block, uint params, int wheel, uint record) {
     const int stiffness = 2 > wheel ? G<int>(table + 20) : G<int>(table + 24);
     const int damping = 2 > wheel ? G<int>(table + 28) : G<int>(table + 32);
     const int scale = G<int>(0x060aa100);
-    // (the spring's depth a tick ahead, extrapolated at tick 60 from this step's change, as 0x060073c8's; D0007)
-    int ahead = depth;
-    if (rate::halves()) {
-        ahead = int(uint(depth) * 2u - G<uint>(spring));
-        if (ahead < 0) ahead = 0;
-    }
+    const int ahead = depth;
     int force = int(uint(sh2::mul_high(sh2::fixmul(stiffness, ahead), scale)) * 100u);
     if (ahead > 0x33333) force += sh2::fixmul(ahead - 0x33333, G<int>(params + 12));
     if (depth > 0x33333) depth = 0x33333;
-    // (the spring's change since the last step: a per-tick rate, doubled at tick 60, D0007)
-    int damp = sh2::fixmul(rate::twice(G<int>(spring) - depth), damping);
+    int damp = sh2::fixmul(G<int>(spring) - depth, damping);
     damp = sh2::mul_high(damp, scale);
     force -= sh2::fixmul(damp, G<int>(0x060aa16c));
     if (force < 0) force = 0;

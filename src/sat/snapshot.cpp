@@ -55,6 +55,7 @@ Snapshot save_snapshot(Machine& m) {
     s.frame_point = m.frame_point;
     s.rate_one_field = m.rate.one_field;
     s.rate_sub = m.rate.sub;
+    s.brake_direction = m.rate.brake_direction;
     for (const StatePart& p : parts()) s.parts.push_back(p.save());
     return s;
 }
@@ -78,6 +79,7 @@ void load_snapshot(Machine& m, const Snapshot& s) {
     m.frame_point = s.frame_point;
     m.rate.one_field = s.rate_one_field;
     m.rate.sub = s.rate_sub;
+    m.rate.brake_direction = s.brake_direction;
     for (std::size_t i = 0; i < parts().size() && i < s.parts.size(); ++i) parts()[i].load(s.parts[i].get());
 }
 

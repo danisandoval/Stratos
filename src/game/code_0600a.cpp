@@ -152,9 +152,10 @@ void f_0600a5f4(uint block) {
         G<int>(f + 44) = G<int>(table + 44).get();
     }
     const int k = 0x004cccc0;
-    G<int>(block + 24) = sh2::mul_high(G<int>(f), k) + G<int>(f + 20);
+    // The horizontal normal offsets accumulate. Y is reset to the surface.
+    G<int>(block + 24) = rate::half(sh2::mul_high(G<int>(f), k)) + G<int>(f + 20);
     G<int>(block + 28) = sh2::mul_high(G<int>(f + 4), k) + G<int>(f + 24);
-    G<int>(block + 32) = sh2::mul_high(G<int>(f + 8), k) + G<int>(f + 28);
+    G<int>(block + 32) = rate::half(sh2::mul_high(G<int>(f + 8), k)) + G<int>(f + 28);
     G<int>(block + 60) = 0x19999;
     G<int>(block + 64) = 0x19999;
     G<int>(block + 68) = 0x19999;
@@ -187,8 +188,8 @@ void f_0600a5f4(uint block) {
 
 // 0x0600a7f4: the object `block` (r14 / gbr) in the air: half the pushes +100 / +108 into velocity and position (+300..+308 = velocity), 0x0600aeb4, the ground under a point 0.4 below the next position; a floor pushes and grips as in 0x0600a5f4, else suspension lift on +40 and the angles eased to the ground's; gravity 0x060AA100; wheel heights +76..+88, position += velocity, velocity scaled.
 // At tick 60 (D0007): the pushes go whole into the velocity and half into the position; the next position is half a
-// tick ahead; the wall push as 0x0600b9b8's (wall_push); the lift's spring change (per step) doubled, the lift and
-// gravity halved, the angles' easing factor and the grip rooted, and the position moves by half the velocity.
+// tick ahead for walls. Lift uses the change between tick endpoints. Each half
+// applies half the lift and gravity, and roots the angle and grip factors.
 void f_0600a7f4(uint block) {
     SatStack stack;
     const uint f = stack.alloc<int>(0x6c / 4).addr;
@@ -217,6 +218,18 @@ void f_0600a7f4(uint block) {
     f_0601800c(m, G<int>(block + 20));
     f_0600bfdc(0, std::int32_t(0xffff9999), 0, m, P<int>(f + 32));
     f_060083b4(block, f + 32, f);
+    // Use the tick endpoint for lift, but let the wall solver see only
+    // a contact reached during the current half.
+    const bool first = rate::halves() && rate::full();
+    const int old_load = G<int>(block + 60);
+    const int old_right = G<int>(block + 64);
+    if (first && G<short>(f + 16) != 0) {
+        for (uint j = 0; j < 3; ++j)
+            G<uint>(f + 20 + 4 * j) = G<uint>(f + 32 + 4 * j) + uint(rate::half_b(G<int>(block + 36 + 4 * j)));
+        f_060083b4(block, f + 20, f);
+        if (G<short>(f + 16) == 0) f_060083b4(block, f + 32, f);
+        else G<int>(f + 36) = G<int>(f + 24).get();
+    }
     const short kind = G<short>(f + 16);
     G<short>(block + 180) = kind_nibbles(kind);
     int wall = -1, data;
@@ -249,16 +262,11 @@ void f_0600a7f4(uint block) {
             G<int>(block + 72) = 0;
         } else {
             const int scale = G<int>(0x060aa100);
-            // (the spring's depth a tick ahead, extrapolated at tick 60 from this step's change; D0007, 0x0600b874)
-            int ahead = depth;
-            if (rate::halves()) {
-                ahead = int(uint(depth) * 2u - G<uint>(block + 60));
-                if (ahead < 0) ahead = 0;
-            }
+            const int ahead = depth;
             int force = int(uint(sh2::fixmul(sh2::mul_high(scale, ahead), G<int>(table + 24) + G<int>(table + 20))) * 200u);
             if (ahead > 0x33333) force += sh2::fixmul(ahead - 0x33333, G<int>(block + 124));
             if (depth > 0x33333) depth = 0x33333;
-            int damp = sh2::fixmul(rate::twice(G<int>(block + 60) - depth), G<int>(table + 28) + G<int>(table + 32));
+            int damp = sh2::fixmul(old_load - depth, G<int>(table + 28) + G<int>(table + 32));
             damp = sh2::fixmul(damp, int(G<uint>(0x060aa16c) << 1));
             force -= sh2::mul_high(damp, scale);
             if (force < 0) force = 0;
@@ -289,7 +297,14 @@ void f_0600a7f4(uint block) {
     G<int>(block + 88) = base - tilt;
     const int ux = G<int>(block + 36), uy = G<int>(block + 40), uz = G<int>(block + 44);
     G<int>(block + 24) = G<int>(block + 24) + rate::half(ux);
-    G<int>(block + 28) = G<int>(block + 28) + rate::half(uy);
+    const int before = G<int>(block + 304);
+    const int dy = first ? rate::half(before) : rate::half(uy) + (rate::sub() ? uy - before : 0);
+    G<int>(block + 28) = G<int>(block + 28) + dy;
+    if (first && kind != 0) {
+        // The next steering test reads both front wheels before the lift.
+        G<int>(block + 60) = old_load;
+        G<int>(block + 64) = old_right;
+    }
     G<int>(block + 32) = G<int>(block + 32) + rate::half(uz);
     const int grip = G<int>(f + 56);
     G<int>(block + 36) = grip_scale(grip, wall, data, ux);

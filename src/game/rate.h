@@ -95,7 +95,10 @@ inline void leave_scene() {
     r.sub = 0;
 }
 inline void end_step() {
-    if (halves()) state().sub ^= 1;
+    if (halves()) {
+        state().sub ^= 1;
+        if (state().sub == 0) state().brake_direction = {};
+    }
 }
 
 }  // namespace stratos::game::rate

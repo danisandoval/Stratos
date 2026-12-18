@@ -436,8 +436,18 @@ int f_06008810(uint block, uint slip) {
     const std::int32_t wait = G<int>(block + 864);
     if (wait < 0 && rate::full()) G<int>(block + 864) = wait + 1;
     if (G<short>(block + 10) >= 2) throttle = 0;
-    const int selected =
-        G<std::int8_t>(block + 244) == 0 ? f_06008ce8(block, throttle) : f_06008ca4(G<short>(block + 176));
+    // The automatic shift decision runs once per tick, after the original
+    // pedal update. Estimate its endpoint from the held input. The torque
+    // calculation below still uses the live half-step throttle.
+    const bool automatic = G<std::int8_t>(block + 244) == 0;
+    int shift_throttle = throttle;
+    if (automatic && rate::halves() && rate::full() && hold <= 0 && G<short>(block + 10) == 1) {
+        const uint table = (G<short>(block + 276) & 1) != 0 ? 0x06009914u : 0x0600991cu;
+        shift_throttle += rate::half_b(f_060098c8(table, throttle));
+        if (shift_throttle < 0) shift_throttle = 0;
+        if (shift_throttle > 0x10000) shift_throttle = 0x10000;
+    }
+    const int selected = automatic ? f_06008ce8(block, shift_throttle) : f_06008ca4(G<short>(block + 176));
     G<short>(block + 176) = short(selected);
     std::int32_t gear = 0;
     if (G<short>(block + 10) != 0 && G<int>(block + 860) == 0) gear = G<short>(block + 176);
@@ -512,21 +522,24 @@ int f_06008810(uint block, uint slip) {
     std::int32_t force = 0;
     if (gear != 0 && 1 >= G<short>(block + 10)) force = sh2::fixmul(sh2::fixmul(pull, G<int>(block + 844)), 0x35555);
     std::int32_t drag = f_06008d64(block);
-    if (along < 0) drag = wrap_neg(drag);
+    // At rest the first half of a brake impulse can cross zero. The original
+    // samples the sign once. Reversing the second half would cancel that impulse.
+    bool reverse = along < 0;
+    if (rate::halves() && (block == 0x060b0000u || block == 0x060b0600u)) {
+        auto& direction = rate::state().brake_direction[block == 0x060b0600u ? 1 : 0];
+        if (rate::full()) direction = drag == 0 ? 0 : reverse ? -1 : 1;
+        else if (direction != 0) reverse = direction < 0;
+    }
+    if (reverse) drag = wrap_neg(drag);
     return force - drag;
 }
 
 // 0x06008af8: the engine speed change +836 of the car `block` (gbr): (the drive force `drive` (r5) less `drive_sum`
 // (r4, the wheels' share) times the throttle factor +852) times 0x5851, shifted up 32 bits, over the inertia +880 times
 // the ratio +844.
-// At tick 60 (D0007) it is stored on the even sub-step only. +836 closes a loop with no time constant: the next step's
-// in-gear target (0x06008810: +836 + the road speed's engine speed) sets the engine speed, which sets the slip +152 and
-// the engine's pull, which set the drive force's shortfall over the grip circle (0x06009124), which is +836. Under
-// braking that loop feeds itself; stored every step it ran twice a tick, and the engine speed fell faster, the gearbox
-// shifted down earlier and braking was shorter (worker BD, 8 brake phases: -5.0% in 2P, -1.6% in 1P). Stored once a
-// tick, it runs as at 30 (+1.0% / +1.2%; the odd step's store gave +1.4% / +1.0%).
+// The caller samples this feedback once per original tick. Feeding the
+// shortfall into both halves doubles the rate of the engine/slip loop.
 void f_06008af8(uint block, int drive_sum, int drive) {
-    if (!rate::full()) return;
     const std::int32_t excess = wrap_neg(sh2::fixmul(drive_sum, G<int>(block + 852)) - drive);
     const std::int32_t divisor = sh2::fixmul(G<int>(block + 880), G<int>(block + 844));
     const std::int32_t high = sh2::fixmul(excess, 0x5851);
@@ -617,9 +630,10 @@ int f_06008ca4(int gear) { return gear; }
 // 0x0CE40000 + throttle * 0x0ABE0000, within 1..4; a change restarts the count. Result r0.
 int f_06008ce8(uint block, int throttle) {
     if (G<short>(block + 10) == 0) return 1;
+    if (!rate::full()) return G<short>(block + 176);
     const std::int32_t rpm = G<int>(block + 140);
     std::int32_t gear = G<short>(block + 176);
-    const std::int32_t count = G<int>(block + 832) + (rate::full() ? 1 : 0);  // 30 Hz frames (D0007)
+    const std::int32_t count = G<int>(block + 832) + 1;
     G<int>(block + 832) = count;
     if (15 > count) return gear;
     if (rpm > 0x1ef00000 && 0x1999 > G<int>(block + 848)) ++gear;

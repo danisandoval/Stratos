@@ -301,21 +301,21 @@ void f_0600c550(uint block) {
 
 // 0x0600c628: the two players' cars against each other: 0x0600c198 (car 0 in r14, car 1 in r12), then the push +0x64
 // (three longwords) halved for car 0 and its negation for car 1.
-// At tick 60 in 2 Player Battle (D0007 step 6) it runs at every step as it is: 0x0600c198 makes half the push a step
-// (step 2's rule for car against car), and the store is halved and shared at every step. Car 0's +0x64 is a leaky store
-// (what 0x06007954 has not taken under its threshold 0x0B73 is halved with the next push), so two other forms that keep
-// its tick map were measured against 30 on four scripted contacts (rate_battle_contact.inp and three steering timings):
-// 3/4 of the store plus half the step's push, and the exact map (sqrt(1/2) of the store plus (2 - sqrt(2)) of it). The
-// plain halving followed the 30 Hz cars best: mean RMS lateral error over 26 ticks 0.25 / 0.25 / 0.29 units (plain /
-// 3/4 / exact), and car 0's rebound within 0.07 units of 30's on three of the four (the 3/4 form rebounds 0.4 units more
-// on three).
+// At 60 the unconsumed push decays by sqrt(1/2) per step. The new push
+// comes in half units, so double it before easing toward the contact target.
+// Two steps at constant overlap give the original (old + push) / 2.
 void f_0600c628() {
     constexpr std::uint32_t car0 = 0x060b0000, car1 = 0x060b0600;
+    const int prior[3] = {G<int>(car0 + 100), G<int>(car0 + 104), G<int>(car0 + 108)};
     f_0600c198(car0, car1);
     for (std::uint32_t i = 0; i < 12; i += 4) {
-        const std::int32_t half = G<int>(car0 + 0x64 + i) >> 1;
+        const int sum = G<int>(car0 + 0x64 + i);
+        const int old = prior[i / 4];
+        const int delta = int(uint(sum) - uint(old));
+        const int distance = int(uint(rate::twice(delta)) - uint(old));
+        const int half = rate::halves() ? int(uint(old) + uint(rate::ease(0x8000, distance))) : sum >> 1;
         G<int>(car0 + 0x64 + i) = half;
-        G<int>(car1 + 0x64 + i) = -half;
+        G<int>(car1 + 0x64 + i) = neg32(half);
     }
 }
 

@@ -679,6 +679,8 @@ std::int32_t neg32(std::int32_t v) { return std::int32_t(0u - std::uint32_t(v));
 std::int32_t bits24(std::int64_t s) { return std::int32_t(std::uint32_t(std::uint64_t(s) >> 24)); }
 }  // namespace
 
+static void damp_velocity(uint block, int first_depth, int load);
+
 // 0x06006c4c: one physics frame of the car `block` (r14 / gbr): 0x0600975c, the +808 smoothing (0x06008774) into
 // +48 unless +245 is 8, the air drift 0x06007954, the predicted position (+24 + +36.., to +0x118) and angles (+12 +
 // +112 >> 4.., to +292) for the wheel ground contacts 0x06007718, the wheel points now and predicted (0x0600760c),
@@ -689,9 +691,8 @@ void f_06006c4c(uint block) {
     f_0600975c(block);
     G<uint>(block + 48) = G<std::int8_t>(block + 245) == 8 ? 0u : uint(f_06008774(block));
     f_06007954(block);
-    // The pose a tick ahead, where the wheels meet the ground and the walls. At tick 60 too it is a whole tick ahead
-    // at each step (D0007): the horizon is part of the contacts' response (which wheels touch a wall, how deep, the
-    // push's turn) and of the springs' damping, and half a tick made the player's laps 1.5-2.3% slower.
+    // The slip and wall clearance queries require the full prediction. On
+    // the second half 0x06007718 also samples the actual tick endpoint.
     const uint x = G<uint>(block + 24) + G<uint>(block + 36);
     const uint y = G<uint>(block + 28) + G<uint>(block + 40);
     const uint z = G<uint>(block + 32) + G<uint>(block + 44);
@@ -701,6 +702,7 @@ void f_06006c4c(uint block) {
     G<uint>(block + 292) = uint(G<int>(block + 112) >> 4) + G<uint>(block + 12);
     G<uint>(block + 296) = uint(G<int>(block + 116) >> 4) + G<uint>(block + 16);
     G<uint>(block + 300) = uint(G<int>(block + 120) >> 4) + G<uint>(block + 20);
+    const int first_depth = rate::sub() ? G<int>(block + 256).get() : 0;
     f_06007718(block, int(x), int(y), int(z));
     f_0600760c(block, block + 0x190, block + 0x124, block + 0x118);
     f_0600760c(block, block + 0x240, block + 12, block + 24);
@@ -753,7 +755,10 @@ void f_06006c4c(uint block) {
     G<uint>(block + 24) = px;
     G<uint>(block + 28) = py;
     G<uint>(block + 32) = pz;
-    f_06006e24(block);
+    // The original applies impact drag after moving, so it must not shorten the
+    // second half of the same move. Keep both geometric pushes immediate.
+    if (first_depth > 0) damp_velocity(block, first_depth, G<int>(block + 256));
+    else f_06006e24(block);
     f_06006dac(block);
     f_06006df4(block);
 }
@@ -785,31 +790,39 @@ void f_06006df4(uint block) {
 // less 0xf000 x +256 on surface 3 (0x060AA87E), else 0xfef9 less +256 x the parameter +48 of the car data (+144),
 // not below 0; off the ground with +178 set, +36 / +44 by the parameter +44; then with state +10 == 2, +36 / +44 by
 // 0xf700.
-// At tick 60 (D0007) each factor is its square root (rate::scale), but for the wall's: its base is, while its part
-// by the depth +256 (of the point a tick ahead, 0x06007718) is taken whole at each step, as the push is.
+static void wall_drag(uint block, int load, bool half_base) {
+    std::int32_t base, part;
+    if (G<short>(0x060aa87e) == 3) {
+        base = 0xfd71;
+        part = sh2::fixmul(load, 0xf000);
+    } else {
+        base = 0xfef9;
+        part = sh2::fixmul(load, G<int>(G<uint>(block + 144) + 48));
+    }
+    if (half_base) {
+        const std::int64_t q = std::int64_t(rate::root_q32(base)) - (std::int64_t(part) << 16);
+        const std::uint64_t keep = q < 0 ? 0 : std::uint64_t(q);
+        for (uint off = 36; off <= 44; off += 4) G<int>(block + off) = rate::mul_q32(G<int>(block + off), keep);
+    } else {
+        std::int32_t keep = std::int32_t(uint(base) - uint(part));
+        if (keep < 0) keep = 0;
+        G<int>(block + 36) = sh2::fixmul(keep, G<int>(block + 36));
+        G<int>(block + 40) = sh2::fixmul(keep, G<int>(block + 40));
+        G<int>(block + 44) = sh2::fixmul(keep, G<int>(block + 44));
+    }
+}
+
 void f_06006e24(uint block) {
-    const std::int32_t load = G<int>(block + 256);
+    damp_velocity(block, 0, G<int>(block + 256));
+}
+
+static void damp_velocity(uint block, int first_depth, int load) {
+    // A hit on the first half owns the tick's drag. With two hits each
+    // contributes its own depth and half of the base factor.
+    if (first_depth > 0) wall_drag(block, first_depth, load > 0);
     if (load > 0) {
-        std::int32_t base, part;
-        if (G<short>(0x060aa87e) == 3) {
-            base = 0xfd71;
-            part = sh2::fixmul(load, 0xf000);
-        } else {
-            base = 0xfef9;
-            part = sh2::fixmul(load, G<int>(G<uint>(block + 144) + 48));
-        }
-        if (rate::halves()) {
-            const std::int64_t q = std::int64_t(rate::root_q32(base)) - (std::int64_t(part) << 16);
-            const std::uint64_t keep = q < 0 ? 0 : std::uint64_t(q);
-            for (uint off = 36; off <= 44; off += 4) G<int>(block + off) = rate::mul_q32(G<int>(block + off), keep);
-        } else {
-            std::int32_t keep = std::int32_t(uint(base) - uint(part));
-            if (keep < 0) keep = 0;
-            G<int>(block + 36) = sh2::fixmul(keep, G<int>(block + 36));
-            G<int>(block + 40) = sh2::fixmul(keep, G<int>(block + 40));
-            G<int>(block + 44) = sh2::fixmul(keep, G<int>(block + 44));
-        }
-    } else if (G<std::int8_t>(block + 178) != 0) {
+        if (!rate::halves() || rate::sub()) wall_drag(block, load, rate::halves());
+    } else if (first_depth == 0 && G<std::int8_t>(block + 178) != 0) {
         const std::int32_t keep = G<int>(G<uint>(block + 144) + 44);
         G<int>(block + 36) = rate::scale(keep, G<int>(block + 36));
         G<int>(block + 44) = rate::scale(keep, G<int>(block + 44));

@@ -123,6 +123,15 @@ void f_06007304(uint block) {
     G<short>(block + 180) = short(kinds);
     G<std::int8_t>(block + 179) = G<std::int8_t>(block + 178).get();
     G<std::int8_t>(block + 178) = 0;
+    // At 60 retain two successive heights per wheel. Read both axle partners before
+    // updating either one. The damper needs a full tick of travel even at a landing.
+    uint previous[4]{};
+    if (rate::halves()) {
+        for (uint i = 0; i < 4; ++i) {
+            previous[i] = G<uint>(block + 60 + 4 * i);
+            G<uint>(block + 60 + 4 * i) = G<uint>(block + 0xdc + 4 * i).get();
+        }
+    }
     uint bit = 1;
     for (uint i = 0; i < 4; ++i, bit <<= 1) {
         uint data = G<uint>(block + 144);
@@ -131,11 +140,15 @@ void f_06007304(uint block) {
             axis += 12;
             data += 4;
         }
-        const std::int32_t paired = G<int>(block + 0xdc + 4 * (i ^ 1));
+        const std::int32_t paired = rate::halves() ? int(previous[i ^ 1]) : G<int>(block + 0xdc + 4 * (i ^ 1)).get();
         const uint hit = f_060073c8(block, G<int>(data + 20), G<int>(data + 28), block + 0x270 + 4 * i, paired,
                                     block + 0x210 + 12 * i, axis, block + 0x240 + 12 * i, block + 0x190 + 12 * i,
                                     block + 60 + 4 * i, block + 0x1c0 + 20 * i);
         if (hit != 0) G<std::int8_t>(block + 178) = std::int8_t(G<std::int8_t>(block + 178) | std::int32_t(bit));
+    }
+    if (rate::halves()) {
+        for (uint i = 0; i < 4; ++i) G<uint>(block + 0xdc + 4 * i) = previous[i];
+        return;
     }
     const uint a = G<uint>(block + 60), b = G<uint>(block + 64), c = G<uint>(block + 68), d = G<uint>(block + 72);
     G<uint>(block + 0xdc) = a;
@@ -169,7 +182,7 @@ uint f_060073c8(uint block, int grip, int damping, uint slip, int paired, uint f
     }
     const std::int32_t stiffness = G<int>(block + 684);
     const std::int32_t spring = bits24(std::int64_t(sh2::fixmul(0x00640000, grip)) * stiffness);
-    // (the height is a tick ahead at both rates: the predicted pose, 0x06006c4c; that look-ahead is part of the
+    // (the height targets the tick endpoint at both rates, 0x06007718; that look-ahead is part of the
     // suspension's damping, D0007)
     const std::int64_t pressed = std::int64_t(height) * spring;
     constexpr std::int32_t kMaxHeight = 0x33333;
@@ -183,8 +196,7 @@ uint f_060073c8(uint block, int grip, int damping, uint slip, int paired, uint f
         push = bits24(pressed);
     }
     const std::int32_t damper = sh2::mul_high(stiffness, sh2::fixmul(damping, G<int>(0x060aa16c)));
-    // (at tick 60 the change over a step, half a tick, doubled to the per-tick change; D0007)
-    const std::int32_t change = rate::twice(std::int32_t(G<uint>(load) - uint(height)));
+    const std::int32_t change = std::int32_t(G<uint>(load) - uint(height));
     std::int32_t rate = change;
     const std::int32_t size = change >= 0 ? change : neg32(change);
     if (size < 0x80) rate = size;
@@ -298,6 +310,29 @@ void f_0600760c(uint block, uint out, uint angles, uint position) {
 // position + velocity) and their turning moment the yaw rate +116 (+296 = yaw + rate >> 4).
 void f_06007718(uint block, int x, int y, int z) {
     const uint m = block + 0x130;
+    // Both halves sample the end of the same original tick. On the second
+    // half, recompute the remaining translation and rotation from the live car.
+    // Keep the full-tick offsets for the wall solver and wheel slip below.
+    const bool second = rate::sub() != 0;
+    uint endpoint[4][3]{};
+    if (second) {
+        const auto angle = [block](uint axis) {
+            return int(G<uint>(block + 12 + axis) + uint(G<int>(block + 112 + axis) >> 5));
+        };
+        f_06017d24(P<int>(m));
+        f_06018118(P<int>(m), angle(4));
+        f_060180f8(P<int>(m), angle(0));
+        f_06018138(P<int>(m), angle(8));
+        for (uint i = 0; i < 4; ++i) {
+            const uint point = block + 0x190 + 12 * i;
+            f_06007c3c(m, 0x06007924 + 12 * i, point);
+            for (uint j = 0; j < 3; ++j) {
+                const uint axis = 4 * j;
+                endpoint[i][j] = G<uint>(point + axis) + (G<uint>(block + 24 + axis) << 4)
+                                 + (G<uint>(block + 36 + axis) << 3);
+            }
+        }
+    }
     f_06017d24(P<int>(m));
     f_06018118(P<int>(m), G<int>(block + 296));
     f_060180f8(P<int>(m), G<int>(block + 292));
@@ -314,19 +349,33 @@ void f_06007718(uint block, int x, int y, int z) {
         G<uint>(point + 4) = uint(oy) + py;
         G<uint>(point + 8) = uint(oz) + pz;
     }
+    const uint prior_wheels = G<byte>(block + 246);
+    const int prior_depth = second ? G<int>(block + 256).get() : 0;
     G<int>(block + 256) = 0;
+    int endpoint_depth = 0;
     uint walls = 0;
     uint bit = 1;
     for (uint i = 0; i < 4; ++i, bit <<= 1) {
         const uint contact = block + 0x1c0 + 20 * i, force = block + 0x210 + 12 * i;
         const uint point = block + 0x190 + 12 * i, offset = block + 0x160 + 12 * i;
-        const std::int32_t wx = G<int>(point), wz = G<int>(point + 8);
-        const uint poly = f_06008008(block, wx, wz);
+        int wx = second ? int(endpoint[i][0]) : G<int>(point).get();
+        uint wy = second ? endpoint[i][1] : G<uint>(point + 4).get();
+        int wz = second ? int(endpoint[i][2]) : G<int>(point + 8).get();
+        uint poly = f_06008008(block, wx, wz);
+        if (second && G<short>(poly) == 0) {
+            const int depth = f_06008060(wx, wz, poly, contact);
+            if (depth > endpoint_depth) endpoint_depth = depth;
+            // The push must clear the full predicted wheel checked by 0x06007080.
+            wx = G<int>(point);
+            wy = G<uint>(point + 4);
+            wz = G<int>(point + 8);
+            poly = f_06008008(block, wx, wz);
+        }
         const short kind = G<short>(poly);
         G<short>(contact + 16) = kind;
         if (kind != 0) {
             const std::int32_t height = f_0600802c(wx, wz, poly, contact);
-            G<uint>(contact + 12) = uint(height) - G<uint>(point + 4);
+            G<uint>(contact + 12) = uint(height) - wy;
             G<uint>(force) = 0u;
             G<uint>(force + 4) = 0u;
             G<uint>(force + 8) = 0u;
@@ -350,12 +399,26 @@ void f_06007718(uint block, int x, int y, int z) {
     // The push sets the velocity so that the predicted point, +280.., leaves the wall, which 0x06007080 then
     // requires. (At tick 60 too the point is a tick ahead and the push whole, as at 30; D0007.)
     const uint fx = G<uint>(f + 36) + G<uint>(f) + G<uint>(f + 12) + G<uint>(f + 24);
-    const uint vx = uint(sh2::mul_high(std::int32_t(fx), k)) + G<uint>(block + 36);
-    G<uint>(block + 36) = vx;
+    // The full projection clears the wheel for the ground query. Only the
+    // penetration reached by the end of this tick contributes to momentum.
+    const int projected = G<int>(block + 256);
+    // A wheel still inside the same contact patch has already supplied the
+    // first penetration impulse. Charge only additional penetration.
+    if (prior_depth > 0 && (walls & ~prior_wheels) == 0)
+        endpoint_depth = endpoint_depth > prior_depth ? endpoint_depth - prior_depth : 0;
+    const auto impulse = [&](int change) {
+        if (!second || endpoint_depth >= projected) return uint(change);
+        return uint(std::int64_t(change) * endpoint_depth / projected);
+    };
+    if (second && endpoint_depth < projected) G<int>(block + 256) = endpoint_depth;
+    const int dx = sh2::mul_high(std::int32_t(fx), k);
+    const uint vx = uint(dx) + G<uint>(block + 36);
+    G<uint>(block + 36) += impulse(dx);
     G<uint>(block + 280) = vx + G<uint>(block + 24);
     const uint fz = G<uint>(f + 44) + G<uint>(f + 8) + G<uint>(f + 20) + G<uint>(f + 32);
-    const uint vz = uint(sh2::mul_high(std::int32_t(fz), k)) + G<uint>(block + 44);
-    G<uint>(block + 44) = vz;
+    const int dz = sh2::mul_high(std::int32_t(fz), k);
+    const uint vz = uint(dz) + G<uint>(block + 44);
+    G<uint>(block + 44) += impulse(dz);
     G<uint>(block + 288) = vz + G<uint>(block + 32);
     uint moment = 0;
     for (uint i = 0; i < 4; ++i) {
@@ -363,8 +426,9 @@ void f_06007718(uint block, int x, int y, int z) {
         moment -= uint(sh2::mid(std::int64_t(neg32(G<int>(o))) * G<int>(fi + 8) +
                                 std::int64_t(G<int>(o + 8)) * G<int>(fi)));
     }
-    const uint spin = G<uint>(block + 116) + uint(sh2::mul_high(0x01c97e70, std::int32_t(moment)));
-    G<uint>(block + 116) = spin;
+    const int turn = sh2::mul_high(0x01c97e70, std::int32_t(moment));
+    const uint spin = G<uint>(block + 116) + uint(turn);
+    G<uint>(block + 116) += impulse(turn);
     G<uint>(block + 296) = uint(std::int32_t(spin) >> 4) + G<uint>(block + 16);
 }
 
@@ -404,7 +468,8 @@ void f_06007954(uint block) {
     const std::int32_t side = G<int>(block + 100), fore = G<int>(block + 108);
     const std::uint32_t size =
         std::uint32_t(sh2::mid(std::int64_t(up) * up + std::int64_t(side) * side + std::int64_t(fore) * fore));
-    if (0x0b73u >= size) return;
+    // The per-step push is halved at 60. Its squared threshold scales by 1/4.
+    if ((rate::halves() ? 0x0b73u >> 2 : 0x0b73u) >= size) return;
     constexpr std::int32_t kShare = 0x999a;
     G<uint>(block + 36) = G<uint>(block + 36) + uint(sh2::fixmul(side, kShare));
     G<uint>(block + 44) = G<uint>(block + 44) + uint(sh2::fixmul(fore, kShare));

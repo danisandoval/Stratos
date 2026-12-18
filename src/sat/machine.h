@@ -119,6 +119,7 @@ public:
         bool full_step = false;  // debug (D0007 check 2): the one-field loop with every helper the identity
         bool one_field = false;  // the race scene's one-field loop runs (tick 60 or the full step)
         std::uint8_t sub = 0;    // the sub-step of the next step: 0 even (the full step), 1 odd
+        std::array<std::int8_t, 2> brake_direction{};  // sign of drag at the first half, zero if released
         bool whole = false;      // within game::rate::WholeTicks (a scope inside a step; not saved)
     } rate;
 

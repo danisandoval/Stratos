@@ -96,7 +96,8 @@ sharper motion.
 
 The Saturn game steps its world 30 times a second. With `GAME LOGIC = 60` (the default) the game's own step runs every
 field, with its constants converted: real 60 Hz motion, not interpolation. Races, the attract mode and every screen run
-at it; lap times stay close to the original's. `GAME LOGIC = 30` is the original rate.
+at it; lap times stay close to the original's. Version 1.0.3 brings wall contacts, suspension, impacts, CPU cars and
+automatic gear changes at 60 closer to the original's handling. `GAME LOGIC = 30` is the original rate.
 
 #### Sound
 

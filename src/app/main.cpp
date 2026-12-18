@@ -308,7 +308,8 @@ struct PairTest {
     static constexpr std::uint32_t kObjects = 0x060b0600, kObjectWords = 0x400 / 4, kCpuStep = 0x06009e8c;
     // The columns of pairtest.tsv: position, velocity, angles, angular velocities, speed, engine speed, steer,
     // throttle, slip, load transfer.
-    static constexpr std::uint32_t kKeys[] = {24, 28, 32, 36, 40, 44, 12, 16, 20, 112, 116, 120, 148, 140, 168, 160, 152, 156};
+    static constexpr std::uint32_t kKeys[] = {24, 28, 32, 36, 40, 44, 12, 16, 20, 112, 116, 120, 148, 140, 168, 160, 152, 156,
+                                              60, 64, 68, 72};  // four wheel compressions, before the paired copies
     bool on = false;
     std::uint64_t from = 0;
     int phase = 0;  // 0 the 30 Hz run; 1 the full step; 2 the two half steps
@@ -339,7 +340,7 @@ struct PairTest {
     };
     Stats car{kWords}, cpu{kObjectWords}, car_wall_stats{kWords}, cpu_wall_stats{kObjectWords};
     std::uint64_t points = 0, aborted = 0;
-    std::ofstream tsv;
+    std::ofstream tsv, cpu_tsv;
 
     static std::uint32_t object(int k) { return kObjects + 0x400 * std::uint32_t(k); }
     void begin(stratos::sat::Machine& m) {
@@ -347,7 +348,7 @@ struct PairTest {
         depth30 = depth60 = 0;
         for (std::uint32_t i = 0; i < kWords; ++i) start[i] = std::int32_t(m.mem.r32(kCar + 4 * i));
         for (int k = 0; k < 8; ++k) {
-            cpu_on[k] = m.mem.r32(object(k)) == kCpuStep && m.mem.r16(object(k) + 258) == 0;
+            cpu_on[k] = m.mem.r32(object(k)) == kCpuStep;
             for (std::uint32_t i = 0; i < kObjectWords; ++i) cpu_start[k][i] = std::int32_t(m.mem.r32(object(k) + 4 * i));
         }
     }
@@ -392,11 +393,19 @@ struct PairTest {
                           car_wall(std::int32_t(m.mem.r32(kCar + 256)), std::int32_t(m.mem.r32(kCar + 244)));
         add(wall ? car_wall_stats : car, m, kCar, start.data(), full.data(), kWords, 148);
         for (int k = 0; k < 8; ++k)
-            if (cpu_on[k] && m.mem.r32(object(k)) == kCpuStep && m.mem.r16(object(k) + 258) == 0) {
+            if (cpu_on[k] && m.mem.r32(object(k)) == kCpuStep) {
                 const std::uint32_t o = object(k);
                 const bool hit = cpu_start[k][25] || cpu_start[k][27] || cpu_full[k][25] || cpu_full[k][27] ||
                                  m.mem.r32(o + 100) || m.mem.r32(o + 108);
-                add(hit ? cpu_wall_stats : cpu, m, o, cpu_start[k].data(), cpu_full[k].data(), kObjectWords, 296);
+                const auto state = std::uint16_t(cpu_start[k][258 / 4]);
+                const auto end = m.mem.r16(o + 258);
+                if (state == 0 && end == 0)
+                    add(hit ? cpu_wall_stats : cpu, m, o, cpu_start[k].data(), cpu_full[k].data(), kObjectWords, 296);
+                cpu_tsv << field << '\t' << k << '\t' << hit << '\t' << state << '\t'
+                        << std::uint16_t(cpu_full[k][258 / 4]) << '\t' << end;
+                for (std::uint32_t off : {24u, 28u, 32u, 40u, 60u, 64u, 68u, 72u, 112u, 120u})
+                    cpu_tsv << '\t' << std::int32_t(m.mem.r32(o + off) - std::uint32_t(cpu_full[k][off / 4]));
+                cpu_tsv << '\n';
             }
         tsv << field;
         for (std::uint32_t o : kKeys)
@@ -964,6 +973,8 @@ int run(ChdDisc& disc, const Iso9660& iso, const std::vector<std::string>& args)
     if (pair.on) {
         if (run_tick != 30 || full_step) return fail("run: --pairtest runs at --tick 30");
         pair.tsv.open(out / "pairtest.tsv");
+        pair.cpu_tsv.open(out / "paircpu.tsv");
+        pair.cpu_tsv << "field\tcar\tpush\tstart\tfull\thalves\t+24\t+28\t+32\t+40\t+60\t+64\t+68\t+72\t+112\t+120\n";
         pair.tsv << "field";
         for (std::uint32_t o : PairTest::kKeys) pair.tsv << "\t+" << o;
         pair.tsv << "\twall\tdepth_start\tdepth_full\tv_start\tv_full\tv_half\tdepth_h1\tdepth_h2\tv_h1\tdepth30\tdepth60"
