@@ -1,6 +1,7 @@
 // Native stand-in for the SDK's GFS file system and the CD block init it relies on (docs/porting.md rule 7).
 // The game opens one file at a time by name, asks its size, starts a read and transfers it sector by sector
-// (0x0600ef00, 0x0600f154, 0x0600f354). Here the file comes straight from the CHD; a read completes at once.
+// (0x0600ef00, 0x0600f154, 0x0600f354). Here the file comes straight from the CHD; a read completes at once, and
+// ends any CD audio (sat::Machine::CdDrive::data_read).
 //
 // Contract kept from the library: file ids are positions in the root directory record list (0 ".", 1 "..",
 // then the files in disc order), handles are addresses inside the work area the game gave GFS_Init, and the
@@ -14,6 +15,7 @@
 
 #include "game/functions.h"
 #include "game/lib.h"
+#include "sat/machine.h"
 #include "sat/snapshot.h"
 
 namespace stratos::game {
@@ -159,6 +161,8 @@ int f_060377b0(int h, int sectors, Ptr<undefined1> buffer, int buffer_size) {
     copy_to_saturn(buffer.addr, data.data(), bytes);
     const std::uint32_t file_sectors = (size + kSector - 1) / kSector;
     f->sector = std::min(f->sector + std::uint32_t(sectors), file_sectors);
+    // The one pickup: CD-DA still playing (the name entry's, which loops) ends at the next load, as on the Saturn.
+    sat::machine().cd.data_read(f->entry->lba + 150 + f->sector);
     return int(bytes);
 }
 

@@ -138,5 +138,22 @@ int main() {
         m.vectors[0x41] = m.vectors[0x40] = 0;
         m.scu_mask = mask;
     }
+
+    // A data read ends looping CD-DA (the name entry's track): paused at the data until a new play request.
+    {
+        sat::Machine::CdDrive cd;
+        cd.toc[1] = {150, 1000};
+        cd.toc[8] = {5000, 6000};
+        cd.state = 3;
+        cd.track = 8;
+        cd.fad = cd.play_start = 5000;
+        cd.play_end = 6000;
+        cd.repeat = 0x0f;
+        cd.data_read(400);
+        cd.advance_field();
+        CHECK_EQ(int(cd.state), 1);
+        CHECK_EQ(int(cd.track), 1);
+        CHECK_EQ(cd.fad, 400u);
+    }
     return stratos::test::result();
 }

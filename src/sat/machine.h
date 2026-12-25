@@ -86,6 +86,15 @@ public:
                 if (toc[n].end != 0 && f >= toc[n].start && f < toc[n].end) return std::uint8_t(n);
             return track;
         }
+        // A data read takes the pickup from the audio: CD-DA ends and the drive pauses where the read stopped
+        // (`next`, a frame address). Only a new play request starts music again.
+        void data_read(std::uint32_t next) {
+            state = 1;
+            fad = next;
+            track = track_at(next);
+            index = 1;
+            sector_phase = 0;
+        }
         void advance_field() {
             if (state != 3) return;
             sector_phase += 75 * 1001;

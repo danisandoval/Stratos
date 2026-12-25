@@ -597,6 +597,12 @@ void emit(const Ctx& c, std::uint32_t model_addr, bool sprite) {
             g_verts[i].light = u16(0x0601976c + std::uint32_t(light_level(m, &h.vnormal[i * 3], c.block) * 2));
     const std::uint16_t test = u16(0x06018daa);
     const std::uint16_t colour_ctrl = u16(c.block + 146);
+    // The depth a cut polygon is drawn from: the GPU clips at half the near plane (vdp1m.hlsl vs_main). A polygon wholly
+    // nearer than the near plane is left out only when it is nearer than that too: else the part of a wall between the
+    // two, drawn while the wall's far edge was past the near plane, went for the one frame before the next polygon took
+    // its place (the backdrop showed there; D0005 "A wall missing for one frame"). A car's parts keep the game's plane
+    // (the player's own car around the eye).
+    const std::int32_t drawn_from = g_car_models.count(model_addr) ? near_plane : near_plane / 2;
     for (std::size_t pi = 0; pi < h.polys.size(); ++pi) {
         if (c.taken && pi < c.taken->size() && (*c.taken)[pi]) {
             ++g_stats.course_skipped_drawn;
@@ -612,7 +618,9 @@ void emit(const Ctx& c, std::uint32_t model_addr, bool sprite) {
                 if (!all_behind) ++g_stats.near_dropped;
                 continue;
             }
-            if (all_behind) continue;
+            if (all_behind && v[0]->zm <= drawn_from && v[1]->zm <= drawn_from && v[2]->zm <= drawn_from &&
+                v[3]->zm <= drawn_from)
+                continue;
         }
         // The back-face test (0x06018d84): the screen points' cross product, the sign test patched at 0x06018DAA; a
         // polygon crossing the near plane (no screen points) by the same sign in camera space.
